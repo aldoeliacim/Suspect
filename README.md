@@ -62,7 +62,7 @@ Each engine has its own saved games. **Library → Saved games** shows those of 
 
 ### DLSS, FSR and DLSS 5
 
-**Suspect Native** — On NVIDIA RTX cards: DLSS Super Resolution, DLAA, Ray Reconstruction and Reflex, and DLSS frame generation on RTX 40 and 50. Not tied to a brand: FSR upscaling and FSR frame generation (experimental). XeSS is not in Native. NVIDIA's and AMD's files are not part of Native. On an NVIDIA card, once a version of Classic is installed, the launcher gives it that version's files: DLSS, Ray Reconstruction, frame generation, Streamline and, from Classic 3.0.0 on, the DLSS 5 file for your card. Native keeps them if you delete Classic. Without Classic, and for AMD's files, the **Graphics** page has **DLSS and FSR files** while Native is in use: Native then fetches them from NVIDIA's and AMD's own GitHub and checks them.
+**Suspect Native** — On NVIDIA RTX cards: DLSS Super Resolution, DLAA, Ray Reconstruction and Reflex, and DLSS frame generation on RTX 40 and 50. Not tied to a brand: FSR upscaling and FSR frame generation (experimental). Intel XeSS-FG (experimental, 2×) is a separate choice from upscaling. Select FSR or DLSS as the upscaler, Intel XeSS-FG as the frame generator and 2× for frame generation. Before starting, place `libxess_fg.dll` and `libxell.dll` from [Intel’s XeSS SDK](https://github.com/intel/xess/releases/tag/v3.0.2) beside the running Native executable (inside `native` for the bundled launcher). Neither file is included. With missing files or an unsupported device, Native presents the real frames only. NVIDIA's and AMD's files are not part of Native. On an NVIDIA card, once a version of Classic is installed, the launcher gives it that version's files: DLSS, Ray Reconstruction, frame generation, Streamline and, from Classic 3.0.0 on, the DLSS 5 file for your card. Native keeps them if you delete Classic. Without Classic, and for AMD's files, the **Graphics** page has **DLSS and FSR files** while Native is in use: Native then fetches them from NVIDIA's and AMD's own GitHub and checks them.
 
 **Suspect Classic** — DLSS, Ray Reconstruction, Frame Generation, Reflex and Streamline come with the engine, and so does NVIDIA's DLSS 5 model for RTX 50. There is nothing to download or import. They are 13 files from NVIDIA, counting its licences, unmodified and under NVIDIA's own licence.
 
@@ -154,7 +154,7 @@ We have one PC: Windows 11, a Ryzen 5 5600X and an RTX 3070 with 8 GB. [What was
 
 - Suspect Native has not been tried on an RTX 40 or 50.
 - The first session of Suspect Native may stutter, because part of its work is done while you play.
-- XeSS is not in Suspect Native.
+- XeSS-FG does not add XeSS upscaling. The game’s own upscaler does not provide the inputs required for frame generation. Restart after switching from Streamline.
 - On Intel Arc cards, Suspect Native may close when the world loads. There is no fix yet.
 - In Suspect Native at 3840x2160, the HUD can flicker or show double with frame generation. To avoid it, choose another resolution.
 - Series X takes a lot of memory. On our PC with 16 GB, the seven-pass test with Classic left Windows with almost no free memory: close other programs.

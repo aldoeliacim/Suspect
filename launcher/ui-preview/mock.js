@@ -173,7 +173,7 @@
     ['upscaler', 'nvidia', 'upscaling', ['off', 'dlss', 'fsr'], 'frame_reset'], ['resolution', 'display', 'screen', ['3840x2160', '1920x1080'], 'restart'], ['tearing', 'display', 'limits', ['1', '0'], 'restart'],
     ['texture_detail', 'graphics', 'detail', ['full', '1 level down', '2 levels down'], 'live'], ['aniso', 'graphics', 'detail', ['16', '8', '0'], 'restart'], ['lighting_quality', 'graphics', 'raw', ['low', 'medium', 'high', 'ultra'], 'live'],
     ['crowd_density', 'performance', 'world', ['0%', '50%', '100%'], 'live'],
-    ['frame_generation', 'nvidia', 'fg', ['off', '2x'], 'live'], ['frame_generator', 'nvidia', 'fg', ['dlss', 'fsr'], 'live'],
+    ['frame_generation', 'nvidia', 'fg', ['off', '2x'], 'live'], ['frame_generator', 'nvidia', 'fg', ['dlss', 'fsr', 'xess'], 'live'],
   ].map(([id, page, section, choices, when]) => ({ id, page, section, choices, when, value: nativeValues[id] || '' })) });
   const answers = {
     settings_view: view, settings_change: ({ changes }) => { for (const c of changes) set(c.id, c.value); undo = ['change', changes.map((c) => c.id)]; return view(); }, settings_reset: ({ ids, every }) => { for (const r of rows) if (every || ids.includes(r.id)) set(r.id, null); if (every || ids.includes('controls.preset')) { set('controls.preset', 'classic'); set('controls.keyboard_driving', 'on'); } undo = ['reset', ids]; return view(); },

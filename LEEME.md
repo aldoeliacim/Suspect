@@ -62,7 +62,7 @@ Cada motor tiene sus propias partidas. **Biblioteca → Partidas** enseña las d
 
 ### DLSS, FSR y DLSS 5
 
-**Suspect Native** — En tarjetas NVIDIA RTX: DLSS Super Resolution, DLAA, Ray Reconstruction y Reflex, y generación de fotogramas de DLSS en RTX 40 y 50. Sin depender de la marca: escalado con FSR y generación de fotogramas de FSR (experimental). XeSS no está en Native. Los archivos de NVIDIA y de AMD no forman parte de Native. Con una tarjeta NVIDIA y una versión de Classic instalada, el launcher le da los archivos de esa versión: DLSS, Ray Reconstruction, generación de fotogramas, Streamline y, desde Classic 3.0.0, el archivo de DLSS 5 de tu tarjeta. Native los conserva si borras Classic. Sin Classic, y para los de AMD, la página **Gráficos** tiene **Archivos de DLSS y FSR** mientras Native está en uso: Native los descarga entonces del GitHub de NVIDIA y de AMD y los comprueba.
+**Suspect Native** — En tarjetas NVIDIA RTX: DLSS Super Resolution, DLAA, Ray Reconstruction y Reflex, y generación de fotogramas de DLSS en RTX 40 y 50. Sin depender de la marca: escalado con FSR y generación de fotogramas de FSR (experimental). Intel XeSS-FG (experimental, 2×) se elige por separado del escalado. Selecciona FSR o DLSS como escalador, Intel XeSS-FG como generador y 2× para la generación de fotogramas. Antes de iniciar, coloca `libxess_fg.dll` y `libxell.dll` del [SDK de Intel XeSS](https://github.com/intel/xess/releases/tag/v3.0.2) junto al ejecutable de Native (dentro de `native` si usas el lanzador incluido). No se distribuyen esos archivos. Si faltan o la tarjeta no es compatible, Native solo muestra los fotogramas reales. Los archivos de NVIDIA y de AMD no forman parte de Native. Con una tarjeta NVIDIA y una versión de Classic instalada, el launcher le da los archivos de esa versión: DLSS, Ray Reconstruction, generación de fotogramas, Streamline y, desde Classic 3.0.0, el archivo de DLSS 5 de tu tarjeta. Native los conserva si borras Classic. Sin Classic, y para los de AMD, la página **Gráficos** tiene **Archivos de DLSS y FSR** mientras Native está en uso: Native los descarga entonces del GitHub de NVIDIA y de AMD y los comprueba.
 
 **Suspect Classic** — DLSS, Ray Reconstruction, Frame Generation, Reflex y Streamline vienen con el motor, y también el modelo de DLSS 5 de NVIDIA para las RTX 50. No hay que descargar ni importar nada. Son 13 archivos de NVIDIA, contando sus licencias, sin modificar y con la licencia de NVIDIA.
 
@@ -153,7 +153,7 @@ Tenemos un solo PC: Windows 11, un Ryzen 5 5600X y una RTX 3070 de 8 GB. [Qué s
 ### Fallos conocidos
 
 - Suspect Native no se ha probado en una RTX 40 o 50.
-- XeSS no está en Suspect Native.
+- XeSS-FG no añade escalado XeSS. El escalador del juego no aporta los datos que necesita la generación de fotogramas. Reinicia si cambias desde Streamline.
 - En tarjetas Intel Arc, Suspect Native puede cerrarse al cargar el mundo. Todavía no tiene arreglo.
 - En Suspect Native a 3840x2160, el HUD puede parpadear o verse doble con la generación de fotogramas. Para evitarlo, elige otra resolución.
 - Series X gasta mucha memoria. En nuestro PC de 16 GB, la prueba de siete pasadas con Classic dejó Windows casi sin memoria libre: cierra otros programas.

@@ -201028,3 +201028,1494 @@ index d401d99046266f07d66b4d9d3c0febeea40892f1..dad492a73e980863c67833753603ec2c
              }
              true
          });
+From 74417248ea456ddf596b3a688888d678ac9c6661 Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Tue, 29 Dec 2026 08:43:51 +0000
+Subject: [PATCH] Native: present through Intel XeSS-FG with XeLL on request
+
+Use the existing frame inputs and a separate HUD-free image for 2x generation. Match XeLL markers to ticks, pause on gaps and count only pairs confirmed by Intel. Keep automatic selection and the normal presentation path independent of the optional DLLs.
+
+Co-authored-by: Codex <codex@openai.com>
+---
+ locales/cs.json                               |   2 +-
+ locales/de.json                               |   2 +-
+ locales/en.json                               |   2 +-
+ locales/es.json                               |   2 +-
+ locales/fr.json                               |   2 +-
+ locales/it.json                               |   2 +-
+ locales/pl.json                               |   2 +-
+ locales/pt-BR.json                            |   2 +-
+ locales/ru.json                               |   2 +-
+ locales/tr.json                               |   2 +-
+ locales/zh-CN.json                            |   2 +-
+ locales/zh-TW.json                            |   2 +-
+ native/crates/suspect-game/src/settings.rs    |   2 +-
+ .../suspect-pc/src/panels/f1/base/settings.rs |   4 +-
+ .../crates/suspect-pc/src/render/generate.rs  |  33 +-
+ .../suspect-pc/src/render/generate_tests.rs   |  17 +-
+ native/crates/suspect-pc/src/render/mod.rs    |   1 +
+ native/crates/suspect-pc/src/render/reflex.rs |  26 +-
+ native/crates/suspect-pc/src/render/screen.rs |  90 ++-
+ .../suspect-pc/src/render/screen_generated.rs |   5 +-
+ .../suspect-pc/src/render/screen_tests.rs     |  54 +-
+ native/crates/suspect-pc/src/render/xefg.rs   | 674 ++++++++++++++++++
+ 22 files changed, 874 insertions(+), 56 deletions(-)
+ create mode 100644 native/crates/suspect-pc/src/render/xefg.rs
+
+diff --git a/locales/cs.json b/locales/cs.json
+index f290466..b1701a4 100644
+--- a/locales/cs.json
++++ b/locales/cs.json
+@@ -1244,7 +1244,7 @@
+         "setting.frame_generation.about.native": "Snímky vložené mezi snímky hry: s DLSS jeden až pět na každý (2× až 6×), podle možností karty; FSR vkládá jeden (2×). Vyžaduje škálování přes DLSS nebo FSR.",
+         "setting.frame_generation.label": "Generování snímků",
+         "setting.frame_generator.about": "Technologie, která vkládá snímky mezi snímky hry: NVIDIA DLSS, AMD FSR, MVFG, vlastní generování SUSPECT NATIVE (na každé kartě, až 6×) nebo DittoSR (frame_gen=1 v jeho souboru INI). Každou lze kombinovat s libovolnou technologií škálování.",
+-        "setting.frame_generator.about.native": "Technologie, která vkládá snímky mezi snímky hry: NVIDIA DLSS (RTX 40 a 50) nebo AMD FSR (2×, na každé kartě). XeSS v tomto programu žádné nevytváří: zvolte DLSS nebo FSR.",
++        "setting.frame_generator.about.native": "Vyberte NVIDIA DLSS, AMD FSR nebo Intel XeSS-FG (2×). XeSS-FG vyžaduje soubory libxess_fg.dll a libxell.dll vedle spustitelného souboru Native a škálování FSR nebo DLSS.",
+         "setting.frame_generator.label": "Typ generování snímků",
+         "setting.frame_rate.about": "Cílový počet snímků za sekundu určuje interval mezi snímky a nejmenší krok herního času.",
+         "setting.frame_rate.label": "Limit snímkové frekvence",
+diff --git a/locales/de.json b/locales/de.json
+index 1071444..bad1c71 100644
+--- a/locales/de.json
++++ b/locales/de.json
+@@ -1250,7 +1250,7 @@
+         "setting.frame_generation.about.native": "Zwischenbilder pro Frame des Spiels: mit DLSS eins bis fünf (2x bis 6x), so viele die Karte kann; FSR erzeugt eins (2x). Benötigt DLSS oder FSR als Upscaler.",
+         "setting.frame_generation.label": "Frame-Generierung",
+         "setting.frame_generator.about": "Erzeuger für Zwischenbilder: NVIDIA DLSS oder AMD FSR. Beide funktionieren mit jedem Upscaler.",
+-        "setting.frame_generator.about.native": "Erzeuger der Zwischenbilder: NVIDIA DLSS (RTX 40 und 50) oder AMD FSR (2x, auf jeder Karte). XeSS erzeugt in diesem Programm keine: DLSS oder FSR wählen.",
++        "setting.frame_generator.about.native": "NVIDIA DLSS, AMD FSR oder Intel XeSS-FG (2×). XeSS-FG erfordert libxess_fg.dll und libxell.dll neben der ausführbaren Native-Datei sowie FSR- oder DLSS-Upscaling.",
+         "setting.frame_generator.label": "Frame-Gen-Typ",
+         "setting.frame_rate.about": "Angestrebte Bilder pro Sekunde: setzt das Frame-Intervall und den kleinsten Spielzeitschritt.",
+         "setting.frame_rate.label": "FPS-Limit",
+diff --git a/locales/en.json b/locales/en.json
+index a6e805d..ba5d533 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -1293,7 +1293,7 @@
+         "setting.frame_generation.about.native": "Pictures generated between the game's frames: with DLSS one to five to each (2x to 6x), as many as the card can; FSR makes one (2x). Needs DLSS or FSR as the upscaler.",
+         "setting.frame_generation.label": "Frame generation",
+         "setting.frame_generator.about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, MVFG, the layer's own (any card, up to 6x), or DittoSR's (its ini's frame_gen=1). Each works with each upscaler.",
+-        "setting.frame_generator.about.native": "What generates the pictures between the game's frames: NVIDIA's DLSS (RTX 40 and 50) or AMD's FSR (2x, on any card). XeSS makes none in this program: choose DLSS or FSR.",
++        "setting.frame_generator.about.native": "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR or DLSS upscaling.",
+         "setting.frame_generator.label": "Frame gen type",
+         "setting.frame_rate.about": "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+         "setting.frame_rate.label": "Frame rate cap",
+diff --git a/locales/es.json b/locales/es.json
+index 12f3c2c..3a4ac44 100644
+--- a/locales/es.json
++++ b/locales/es.json
+@@ -1248,7 +1248,7 @@
+         "setting.frame_generation.about.native": "Fotogramas generados entre los del juego: con DLSS, de uno a cinco por cada uno (de 2× a 6×), según lo que permita la tarjeta; FSR genera uno (2×). Requiere DLSS o FSR como escalador.",
+         "setting.frame_generation.label": "Generación de fotogramas",
+         "setting.frame_generator.about": "Elige DLSS de NVIDIA, FSR de AMD, MVFG de SUSPECT NATIVE (hasta 6× en cualquier GPU) o DittoSR (con frame_gen=1 en su archivo .ini). Puedes combinar cualquier generador con cualquier escalador compatible.",
+-        "setting.frame_generator.about.native": "Qué genera los fotogramas entre los del juego: DLSS de NVIDIA (RTX 40 y 50) o FSR de AMD (2×, en cualquier tarjeta). XeSS no genera ninguno en este programa: elige DLSS o FSR.",
++        "setting.frame_generator.about.native": "Elige NVIDIA DLSS, AMD FSR o Intel XeSS-FG (2×). XeSS-FG requiere libxess_fg.dll y libxell.dll junto al ejecutable de Native y escalado con FSR o DLSS.",
+         "setting.frame_generator.label": "Tipo de frame gen",
+         "setting.frame_rate.about": "Fotogramas por segundo que busca el juego: el intervalo que pide y el paso mínimo de su reloj.",
+         "setting.frame_rate.label": "Límite de fotogramas",
+diff --git a/locales/fr.json b/locales/fr.json
+index f5d4d5b..b8f7e97 100644
+--- a/locales/fr.json
++++ b/locales/fr.json
+@@ -1250,7 +1250,7 @@
+         "setting.frame_generation.about.native": "Images générées entre celles du jeu : avec DLSS, une à cinq pour chacune (2x à 6x), selon ce que permet la carte ; FSR en génère une (2x). Nécessite DLSS ou FSR comme upscaler.",
+         "setting.frame_generation.label": "Génération d'images",
+         "setting.frame_generator.about": "Générateur d'images intermédiaires : NVIDIA DLSS ou AMD FSR. Compatible avec les deux upscalers.",
+-        "setting.frame_generator.about.native": "Ce qui génère les images entre celles du jeu : NVIDIA DLSS (RTX 40 et 50) ou AMD FSR (2x, sur toutes les cartes). XeSS n'en génère aucune dans ce programme : choisissez DLSS ou FSR.",
++        "setting.frame_generator.about.native": "Choisissez NVIDIA DLSS, AMD FSR ou Intel XeSS-FG (2×). XeSS-FG nécessite libxess_fg.dll et libxell.dll à côté de l’exécutable Native et une mise à l’échelle FSR ou DLSS.",
+         "setting.frame_generator.label": "Type de frame gen",
+         "setting.frame_rate.about": "Images par seconde visées : définit l'intervalle d'image et le pas minimal de l'horloge du jeu.",
+         "setting.frame_rate.label": "Limite d'IPS",
+diff --git a/locales/it.json b/locales/it.json
+index 479c659..f30a066 100644
+--- a/locales/it.json
++++ b/locales/it.json
+@@ -1247,7 +1247,7 @@
+         "setting.frame_generation.about.native": "Immagini generate tra i frame del gioco: con DLSS da una a cinque per ognuno (da 2x a 6x), quante ne consente la scheda; FSR ne fa una (2x). Richiede DLSS o FSR come upscaler.",
+         "setting.frame_generation.label": "Generazione di frame",
+         "setting.frame_generator.about": "Cosa genera le immagini tra i frame del gioco: la generazione di frame NVIDIA DLSS, quella di AMD FSR, MVFG, quella del layer (qualsiasi scheda, fino a 6x) o quella di DittoSR (frame_gen=1 nel suo ini). Ognuna funziona con ogni upscaler.",
+-        "setting.frame_generator.about.native": "Cosa genera le immagini tra i frame del gioco: NVIDIA DLSS (RTX 40 e 50) o AMD FSR (2x, su qualsiasi scheda). XeSS non ne genera in questo programma: scegli DLSS o FSR.",
++        "setting.frame_generator.about.native": "Scegli NVIDIA DLSS, AMD FSR o Intel XeSS-FG (2×). XeSS-FG richiede libxess_fg.dll e libxell.dll accanto all’eseguibile di Native e l’upscaling FSR o DLSS.",
+         "setting.frame_generator.label": "Tipo di frame gen",
+         "setting.frame_rate.about": "Frame al secondo a cui punta il gioco: l'intervallo tra i frame che richiede e il passo minimo del suo orologio di gioco.",
+         "setting.frame_rate.label": "Limite di frame rate",
+diff --git a/locales/pl.json b/locales/pl.json
+index 0609337..a6d13a3 100644
+--- a/locales/pl.json
++++ b/locales/pl.json
+@@ -1246,7 +1246,7 @@
+         "setting.frame_generation.about.native": "Klatki generowane między klatkami gry: z DLSS od jednej do pięciu na każdą (2x do 6x), zależnie od karty; FSR generuje jedną (2x). Wymaga DLSS lub FSR jako skalera.",
+         "setting.frame_generation.label": "Generowanie klatek",
+         "setting.frame_generator.about": "Co generuje klatki między klatkami gry: generowanie klatek NVIDIA DLSS, AMD FSR, MVFG, własne generowanie warstwy (dowolna karta, do 6x) lub DittoSR (frame_gen=1 w jego pliku ini). Każde działa z każdym skalerem.",
+-        "setting.frame_generator.about.native": "Co generuje klatki między klatkami gry: NVIDIA DLSS (RTX 40 i 50) lub AMD FSR (2x, na każdej karcie). XeSS w tym programie nie generuje żadnych: wybierz DLSS lub FSR.",
++        "setting.frame_generator.about.native": "Wybierz NVIDIA DLSS, AMD FSR lub Intel XeSS-FG (2×). XeSS-FG wymaga plików libxess_fg.dll i libxell.dll obok pliku wykonywalnego Native oraz skalowania FSR lub DLSS.",
+         "setting.frame_generator.label": "Typ frame gen",
+         "setting.frame_rate.about": "Docelowa liczba klatek na sekundę gry: ustala żądany interwał klatki i najmniejszy krok zegara gry.",
+         "setting.frame_rate.label": "Limit klatek",
+diff --git a/locales/pt-BR.json b/locales/pt-BR.json
+index 85f2bb7..1f8f439 100644
+--- a/locales/pt-BR.json
++++ b/locales/pt-BR.json
+@@ -1246,7 +1246,7 @@
+         "setting.frame_generation.about.native": "Quadros gerados entre os quadros do jogo: com DLSS, de um a cinco para cada um (2x a 6x), conforme a placa permite; o FSR gera um (2x). Requer DLSS ou FSR como upscaler.",
+         "setting.frame_generation.label": "Geração de quadros",
+         "setting.frame_generator.about": "O que gera os quadros entre os quadros do jogo: geração de quadros NVIDIA DLSS ou AMD FSR. Ambas funcionam com qualquer upscaler.",
+-        "setting.frame_generator.about.native": "O que gera os quadros entre os quadros do jogo: NVIDIA DLSS (RTX 40 e 50) ou AMD FSR (2x, em qualquer placa). O XeSS não gera nenhum neste programa: escolha DLSS ou FSR.",
++        "setting.frame_generator.about.native": "Escolha NVIDIA DLSS, AMD FSR ou Intel XeSS-FG (2×). O XeSS-FG exige libxess_fg.dll e libxell.dll junto ao executável do Native e escalonamento com FSR ou DLSS.",
+         "setting.frame_generator.label": "Tipo de geração de quadros",
+         "setting.frame_rate.about": "Quadros por segundo que o jogo pretende atingir: o intervalo de quadros solicitado e o menor incremento do relógio do jogo.",
+         "setting.frame_rate.label": "Limite de quadros",
+diff --git a/locales/ru.json b/locales/ru.json
+index c4a4963..ff52a2a 100644
+--- a/locales/ru.json
++++ b/locales/ru.json
+@@ -1244,7 +1244,7 @@
+     "setting.frame_generation.about.native": "Дополнительные кадры между кадрами игры: с DLSS от 1 до 5 на каждый (от 2x до 6x), сколько позволяет видеокарта; FSR делает 1 (2x). Требуется апскейлер DLSS или FSR.",
+     "setting.frame_generation.label": "Генерация кадров",
+     "setting.frame_generator.about": "Чем генерировать кадры: NVIDIA DLSS FG, AMD FSR, MVFG (встроенный, любая карта, до 6x) или DittoSR (frame_gen=1 в ini). Работает с любым апскейлером.",
+-    "setting.frame_generator.about.native": "Чем генерировать кадры: NVIDIA DLSS (RTX 40 и 50) или AMD FSR (2x, на любой карте). XeSS в этой программе кадров не создаёт: выберите DLSS или FSR.",
++    "setting.frame_generator.about.native": "Выберите NVIDIA DLSS, AMD FSR или Intel XeSS-FG (2×). Для XeSS-FG нужны libxess_fg.dll и libxell.dll рядом с исполняемым файлом Native и масштабирование FSR или DLSS.",
+     "setting.frame_generator.label": "Тип генерации кадров",
+     "setting.frame_rate.about": "Целевой лимит кадров в секунду: задаёт интервал кадра и минимальный шаг игрового таймера.",
+     "setting.frame_rate.label": "Ограничение частоты кадров",
+diff --git a/locales/tr.json b/locales/tr.json
+index e95a408..807633f 100644
+--- a/locales/tr.json
++++ b/locales/tr.json
+@@ -1247,7 +1247,7 @@
+         "setting.frame_generation.about.native": "Oyunun kareleri arasına eklenen kareler: DLSS ile her kareye 1 ila 5 (2x–6x), kartın izin verdiği kadar; FSR 1 kare üretir (2x). Ölçekleyici olarak DLSS veya FSR gerekir.",
+         "setting.frame_generation.label": "Kare üretimi",
+         "setting.frame_generator.about": "Ara kare üreteci: NVIDIA DLSS veya AMD FSR. Her iki ölçekleyiciyle de çalışır.",
+-        "setting.frame_generator.about.native": "Ara kareleri üreten teknoloji: NVIDIA DLSS (RTX 40 ve 50) veya AMD FSR (2x, her kartta). XeSS bu programda kare üretmez: DLSS veya FSR seçin.",
++        "setting.frame_generator.about.native": "NVIDIA DLSS, AMD FSR veya Intel XeSS-FG (2×) seçin. XeSS-FG için Native çalıştırılabilir dosyasının yanında libxess_fg.dll ve libxell.dll bulunmalı ve FSR veya DLSS ile ölçekleme kullanılmalıdır.",
+         "setting.frame_generator.label": "Kare oluşturma türü",
+         "setting.frame_rate.about": "Oyunun hedeflediği saniyedeki kare sayısı: kare aralığını ve saat adımını belirler.",
+         "setting.frame_rate.label": "Kare hızı sınırı",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index 2d9a243..7ff7c9f 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -1250,7 +1250,7 @@
+         "setting.frame_generation.about.native": "在游戏帧之间生成的画面：DLSS 每帧生成 1 到 5 帧（2x 到 6x），取决于显卡；FSR 生成 1 帧（2x）。需使用 DLSS 或 FSR 超分。",
+         "setting.frame_generation.label": "帧生成",
+         "setting.frame_generator.about": "选择生成中间帧的技术：NVIDIA DLSS 帧生成或 AMD FSR。两者可与任意超分搭配。",
+-        "setting.frame_generator.about.native": "生成中间帧的技术：NVIDIA DLSS（RTX 40 和 50）或 AMD FSR（2x，任何显卡）。XeSS 在本程序中不生成帧：请选择 DLSS 或 FSR。",
++        "setting.frame_generator.about.native": "选择 NVIDIA DLSS、AMD FSR 或 Intel XeSS-FG（2×）。使用 XeSS-FG 时，请将 libxess_fg.dll 和 libxell.dll 放在 Native 可执行文件所在的目录，并启用 FSR 或 DLSS 超分辨率。",
+         "setting.frame_generator.label": "帧生成类型",
+         "setting.frame_rate.about": "游戏目标每秒帧数：决定请求的帧间隔与游戏时钟最小步长。",
+         "setting.frame_rate.label": "帧率上限",
+diff --git a/locales/zh-TW.json b/locales/zh-TW.json
+index ae4bc26..902ba5c 100644
+--- a/locales/zh-TW.json
++++ b/locales/zh-TW.json
+@@ -1249,7 +1249,7 @@
+         "setting.frame_generation.about.native": "在遊戲畫格之間生成的畫面：DLSS 每格生成 1 到 5 格（2x 到 6x），視顯示卡而定；FSR 生成 1 格（2x）。需使用 DLSS 或 FSR 超分。",
+         "setting.frame_generation.label": "幀生成",
+         "setting.frame_generator.about": "選擇生成中間幀的技術：NVIDIA DLSS 幀生成或 AMD FSR。兩者可與任意超分搭配。",
+-        "setting.frame_generator.about.native": "生成中間畫格的技術：NVIDIA DLSS（RTX 40 和 50）或 AMD FSR（2x，任何顯示卡）。XeSS 在本程式中不生成畫格：請選擇 DLSS 或 FSR。",
++        "setting.frame_generator.about.native": "選擇 NVIDIA DLSS、AMD FSR 或 Intel XeSS-FG（2×）。使用 XeSS-FG 時，請將 libxess_fg.dll 和 libxell.dll 放在 Native 執行檔所在的資料夾，並啟用 FSR 或 DLSS 超解析度。",
+         "setting.frame_generator.label": "畫格生成類型",
+         "setting.frame_rate.about": "遊戲目標每秒幀數：決定請求的幀間隔與遊戲時鐘最小步長。",
+         "setting.frame_rate.label": "幀率上限",
+diff --git a/native/crates/suspect-game/src/settings.rs b/native/crates/suspect-game/src/settings.rs
+index 0d75499..7d4300d 100644
+--- a/native/crates/suspect-game/src/settings.rs
++++ b/native/crates/suspect-game/src/settings.rs
+@@ -951,7 +951,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "frame_generator",
+         page: Page::Picture,
+         label: "Frame generator",
+-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker) or AMD FSR (2x on any card). XeSS is not in this program: it makes none.",
++        about: "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR or DLSS upscaling.",
+         target: Target::FrameGenerator,
+         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+         when: When::Now,
+diff --git a/native/crates/suspect-pc/src/panels/f1/base/settings.rs b/native/crates/suspect-pc/src/panels/f1/base/settings.rs
+index efe1bfa..2381fae 100644
+--- a/native/crates/suspect-pc/src/panels/f1/base/settings.rs
++++ b/native/crates/suspect-pc/src/panels/f1/base/settings.rs
+@@ -570,9 +570,9 @@ const SUSPECTS: &[Setting] = &[
+         key: "frame_generator",
+         page: Page::Picture,
+         label: "Frame generator",
+-        about: "What generates the pictures between the game's frames: NVIDIA's DLSS (RTX 40 and 50) or AMD's FSR (2x, on any card). XeSS makes none in this program: choose DLSS or FSR.",
++        about: "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR or DLSS upscaling.",
+         target: Target::FrameGenerator,
+-        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("mvfg", 3.0), c("ditto", 4.0)],
++        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+         when: When::Now,
+         env: Some("SUSPECT_NATIVE_FRAME_GENERATOR"),
+     },
+diff --git a/native/crates/suspect-pc/src/render/generate.rs b/native/crates/suspect-pc/src/render/generate.rs
+index 40a0f8b..4f8352b 100644
+--- a/native/crates/suspect-pc/src/render/generate.rs
++++ b/native/crates/suspect-pc/src/render/generate.rs
+@@ -4,9 +4,8 @@
+ //! the screen and may write again before that is shown, so they are copied there ([`copied`]); its camera, read at the same place ([`camera`]); and
+ //! the picture itself, at the present (`screen_generated.rs`). The engine records the next frame while this one is still to be shown: what was
+ //! gathered waits until the list it belongs to goes to the card ([`ran`]), which the thread that shows frames does. From Darner's `dlssfg.rs`
+-//! (GPL-3.0-or-later). There are two generators: NVIDIA's, by way of us ([`super::dlssg`]) or of Streamline ([`super::streamline`]), and AMD's
+-//! ([`super::fsr::generated`]). Ours and AMD's take what is gathered here, whoever made the engine's picture as large as the screen, as long as that was
+-//! one of ours and not the engine's own.
++//! (GPL-3.0-or-later). NVIDIA's library runs by way of us ([`super::dlssg`]) or Streamline ([`super::streamline`]). AMD's
++//! ([`super::fsr::generated`]) and Intel's ([`super::xefg`]) use the same inputs. The game's own upscaler does not supply them.
+ use std::collections::VecDeque;
+ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+@@ -34,17 +33,17 @@ fn held<T>(lock: &'static Mutex<T>) -> MutexGuard<'static, T> {
+ pub(super) enum Generator {
+     Dlss,
+     Fsr,
+-    /// Another one the settings know and that is not here yet.
+-    Later(&'static str),
++    /// Opt-in only. Intel's proxy owns presentation and reports the actual count.
++    Xess,
+ }
+
+ impl Generator {
+-    /// Its place among those that are here.
++    /// Its place among the generators considered for automatic selection.
+     fn place(self) -> Option<usize> {
+         match self {
+             Generator::Dlss => Some(0),
+             Generator::Fsr => Some(1),
+-            Generator::Later(_) => None,
++            Generator::Xess => None,
+         }
+     }
+ }
+@@ -54,7 +53,7 @@ impl std::fmt::Display for Generator {
+         f.write_str(match self {
+             Generator::Dlss => "DLSS",
+             Generator::Fsr => "FSR",
+-            Generator::Later(name) => name,
++            Generator::Xess => "XeSS",
+         })
+     }
+ }
+@@ -84,7 +83,7 @@ fn chosen(who: u32, can: [bool; 2]) -> Generator {
+     match who {
+         1 => Generator::Dlss,
+         2 => Generator::Fsr,
+-        3 => Generator::Later("XeSS"),
++        3 => Generator::Xess,
+         _ if !can[0] && can[1] => Generator::Fsr,
+         _ => Generator::Dlss,
+     }
+@@ -121,6 +120,8 @@ pub(super) fn give_up(who: Generator, why: String) {
+     tracing::warn!("frame generation: {who}'s is given up until the next start: {why}");
+     if let Some(i) = who.place() {
+         let _ = GAVE_UP[i].set(why);
++    } else {
++        super::xefg::refuse(why);
+     }
+ }
+
+@@ -148,6 +149,9 @@ pub(crate) fn status() -> String {
+         return does;
+     }
+     let (stands, refused) = (stands(), REFUSED.load(Relaxed));
++    if stands.1 == Generator::Xess && matches!(stands.2, Ok(1..)) && !super::xefg::generated() {
++        return "XeSS-FG: waiting for an interpolated frame".into();
++    }
+     let aside = if stands.1 == Generator::Dlss && missing(&stands, refused) { super::streamline::stood_aside() } else { None };
+     with_aside(told(&stands, refused, super::mfg::is_left_off()), aside)
+ }
+@@ -217,7 +221,12 @@ pub(super) fn wanted() -> Result<u32, String> {
+
+ /// So many are made to each frame by now, whoever makes them.
+ pub(super) fn to_a_frame() -> u32 {
+-    if super::streamline::live() { super::streamline::generated() } else { wanted().unwrap_or(0) }
++    if super::streamline::live() { return super::streamline::generated(); }
++    let (_, who, wanted) = stands();
++    match (who, wanted) {
++        (Generator::Xess, Ok(1..)) => u32::from(super::xefg::generated()),
++        (_, each) => each.unwrap_or(0),
++    }
+ }
+
+ /// ("Force 3x": what is 2x becomes 3x where the card makes so many.)
+@@ -239,7 +248,7 @@ fn allowed(count: u32, who: Generator, number: u32, answers: &[Result<u32, Strin
+     if count == 0 {
+         return Ok(0);
+     }
+-    let Some(i) = who.place() else { return Err(format!("{who}'s is not in Native yet. Choose DLSS or FSR")) };
++    let Some(i) = who.place() else { return super::xefg::available() };
+     match (&answers[i], answers) {
+         (Ok(most), _) => Ok(count.min(*most)),
+         // (Nobody was named, and neither can.)
+@@ -409,6 +418,7 @@ static LEFT: Mutex<Vec<(Instant, Arc<Copies>)>> = Mutex::new(Vec::new());
+ pub(super) enum Lie {
+     Home,
+     CopiedInto,
++    CopiedFrom,
+     Read,
+     Written,
+ }
+@@ -417,6 +427,7 @@ impl Lie {
+     fn api(self) -> (D3D12_BARRIER_SYNC, D3D12_BARRIER_ACCESS, D3D12_BARRIER_LAYOUT) {
+         match self {
+             Lie::Home => (D3D12_BARRIER_SYNC_ALL, D3D12_BARRIER_ACCESS_COMMON, D3D12_BARRIER_LAYOUT_COMMON),
++            Lie::CopiedFrom => (D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_SOURCE, D3D12_BARRIER_LAYOUT_COPY_SOURCE),
+             Lie::CopiedInto => (D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_DEST, D3D12_BARRIER_LAYOUT_COPY_DEST),
+             Lie::Read => (D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE),
+             Lie::Written => (D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS, D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS),
+diff --git a/native/crates/suspect-pc/src/render/generate_tests.rs b/native/crates/suspect-pc/src/render/generate_tests.rs
+index d1463c3..3cf8bd5 100644
+--- a/native/crates/suspect-pc/src/render/generate_tests.rs
++++ b/native/crates/suspect-pc/src/render/generate_tests.rs
+@@ -97,7 +97,20 @@ fn what_is_asked_for_is_what_the_card_offers_at_the_most() {
+     assert_eq!(allowed(1, Generator::Dlss, 1, &neither), none("DLSS: an old card"));
+     assert_eq!(allowed(1, Generator::Fsr, 2, &neither), none("FSR: no library"));
+     assert_eq!(allowed(1, Generator::Dlss, 0, &neither), none("DLSS: an old card; FSR: no library"));
+-    assert!(allowed(1, Generator::Later("XeSS"), 3, &[Ok(3), Ok(1)]).is_err());
++    assert_eq!(allowed(0, Generator::Xess, 3, &[Ok(3), Ok(1)]), Ok(0));
++}
++
++#[test]
++fn xess_takes_the_window_only_when_named_and_reports_its_own_missing_files() {
++    let named = chosen(3, [true, true]);
++    assert_eq!(named.to_string(), "XeSS");
++    let result = allowed(1, named, 3, &[Ok(1), Ok(1)]);
++    if !std::env::current_exe().unwrap().with_file_name("libxess_fg.dll").is_file() {
++        assert!(result.unwrap_err().contains("libxess_fg.dll"));
++    } else {
++        assert_eq!(result, allowed(MOST, named, 3, &[Err("not DLSS".into()), Err("not FSR".into())]));
++    }
++    assert_eq!(allowed(0, named, 3, &[Ok(1), Ok(1)]), Ok(0));
+ }
+
+ #[test]
+@@ -106,7 +119,7 @@ fn whoever_can_does_it_unless_one_is_named() {
+     use Generator::{Dlss, Fsr};
+     assert_eq!(who(0), [Dlss, Dlss, Fsr, Dlss]);
+     assert_eq!((who(1), who(2)), ([Dlss; 4], [Fsr; 4]));
+-    assert_eq!(who(3), [Generator::Later("XeSS"); 4]);
++    assert_eq!(who(3), [Generator::Xess; 4]);
+ }
+
+ #[test]
+diff --git a/native/crates/suspect-pc/src/render/mod.rs b/native/crates/suspect-pc/src/render/mod.rs
+index 752d8e9..612bbef 100644
+--- a/native/crates/suspect-pc/src/render/mod.rs
++++ b/native/crates/suspect-pc/src/render/mod.rs
+@@ -137,6 +137,7 @@ mod turns;
+ pub(crate) mod views;
+ mod vkd3d;
+ pub(crate) mod warp;
++mod xefg;
+ mod without;
+ mod work;
+ mod workers;
+diff --git a/native/crates/suspect-pc/src/render/reflex.rs b/native/crates/suspect-pc/src/render/reflex.rs
+index 426096f..775923f 100644
+--- a/native/crates/suspect-pc/src/render/reflex.rs
++++ b/native/crates/suspect-pc/src/render/reflex.rs
+@@ -91,6 +91,7 @@ static API: OnceLock<Result<Api, String>> = OnceLock::new();
+ /// Who holds the threads and is told of the frames: the driver itself, Streamline in front of it, or AMD's driver, which hears of no frames.
+ #[derive(Clone, Copy)]
+ enum Way {
++    Intel,
+     Driver(&'static Api),
+     Streamline,
+     Radeon(&'static antilag::Api),
+@@ -156,6 +157,10 @@ fn boosted(mode: u8, ours: bool) -> bool {
+ }
+
+ fn api() -> Option<Way> {
++    if super::xefg::live() {
++        if GIVEN.load(Acquire) != OFF { give(OFF); }
++        return Some(Way::Intel);
++    }
+     let wanted = waited(meant(WANTED.load(Relaxed), streamline::needs_reflex()), GENERATES.load(Relaxed));
+     if GIVEN.load(Acquire) != wanted {
+         give(wanted);
+@@ -350,6 +355,7 @@ pub(crate) fn holds() -> Option<f32> {
+
+ fn mark(way: Way, frame: u64, kind: Kind) {
+     let answer = match way {
++        Way::Intel => super::xefg::marker(frame, Some(kind as u32)),
+         Way::Streamline => streamline::mark(frame, kind as u32),
+         Way::Radeon(_) => 0,
+         Way::Driver(api) => {
+@@ -366,6 +372,10 @@ fn tick_begins() {
+     let began = Instant::now();
+     let (answer, frame) = match api {
+         // (Its sleep is told which frame it is for.)
++        Way::Intel => {
++            let frame = number();
++            (super::xefg::marker(frame, None), frame)
++        }
+         Way::Streamline => {
+             let frame = number();
+             (streamline::reflex_sleep(frame), frame)
+@@ -414,6 +424,20 @@ pub(super) fn submit_begin() {
+     mark(api, frame, Kind::SubmitStart);
+ }
+
++/// A present without a corresponding simulation tick cannot be tagged for XeLL.
++pub(super) fn ticked_submission() -> Option<u32> {
++    submitting().current.and_then(|(id, ticked)| ticked.then_some(id as u32))
++}
++
++#[cfg(test)]
++pub(super) fn test_submission() {
++    tick_begins();
++    frame_built();
++    tick_ends();
++    submitting().post(BUILT.swap(0, Relaxed));
++    submit_begin();
++}
++
+ /// Right before the window's present: the frame's number for [`present_end`] (0: the mode is off).
+ pub(super) fn present_begin() -> u64 {
+     let Some(api) = api() else { return 0 };
+@@ -465,7 +489,7 @@ extern "system" fn posting(token: u64) -> u64 {
+     let original: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(POSTING.load(Acquire)) };
+     super::upscaler::frame_begins();
+     let built = BUILT.swap(0, Relaxed);
+-    if token == 0 && ACTIVE.load(Relaxed) {
++    if token == 0 && (ACTIVE.load(Relaxed) || super::xefg::live()) {
+         lead::drawn(built);
+         submitting().post(built);
+     }
+diff --git a/native/crates/suspect-pc/src/render/screen.rs b/native/crates/suspect-pc/src/render/screen.rs
+index 26b4f29..976acae 100644
+--- a/native/crates/suspect-pc/src/render/screen.rs
++++ b/native/crates/suspect-pc/src/render/screen.rs
+@@ -26,7 +26,7 @@ use super::laid::Wanted;
+ use super::slow::{self, On};
+ use super::submit::lock;
+ use super::textures::{Tex, Textures};
+-use super::{frames, generate, hdr, pictures, reflex, refresh, streamline, warp};
++use super::{frames, generate, hdr, pictures, reflex, refresh, streamline, warp, xefg};
+ use crate::d3d::err;
+ use crate::panels::Pane;
+ use crate::system::{self, window};
+@@ -250,13 +250,13 @@ impl State {
+             self.let_go();
+             self.plain = None;
+         }
+-        self.has_front()?;
++        let ask_intel = self.has_front()?;
+         let window = match &self.chain {
+             Some(chain) => chain.window,
+             None => {
+                 let window = (self.window)(meant).ok_or("there is no window")?;
+                 window::shows(meant);
+-                self.chain = Some(Chain::new(&self.device, self.front.as_ref().map_or(&self.queue, |f| &f.queue), window, size, shown)?);
++                self.chain = Some(Chain::new(&self.device, self.front.as_ref().map_or(&self.queue, |f| &f.queue), window, size, shown, ask_intel)?);
+                 window
+             }
+         };
+@@ -275,6 +275,7 @@ impl State {
+                 streamline::off();
+             }
+             if let Err(why) = chain.change(&self.device, size, shown) {
++                if chain.intel.is_some() { generate::give_up(generate::Generator::Xess, why.clone()); }
+                 if chain.through {
+                     streamline::retire(why.clone());
+                 }
+@@ -283,6 +284,7 @@ impl State {
+         }
+         // (Streamline makes them at the present, or we do, never both.)
+         let through = self.chain.as_ref().is_some_and(|c| c.through);
++        let intel = self.chain.as_ref().is_some_and(|c| c.intel.is_some());
+         let panes = (self.over)(size);
+         let engines = Engines { picture: &picture, bright: planes[under].colours == BRIGHT, over: over.as_ref(), size: picture_is, canvas, format, panes: &panes };
+         if !through && self.generates(&engines, self.shots.wants(frame))? {
+@@ -293,12 +295,16 @@ impl State {
+         }
+         self.catch_up()?;
+         let gathers = through && self.gathers();
+-        let inputs = if gathers { generate::take() } else { None };
++        let inputs = if intel {
++            generate::take().filter(|_| generate::wanted() == Ok(1) && !self.shots.wants(frame) && canvas.picture == size)
++        } else if gathers { generate::take() } else { None };
+         // (Apart from it, if there is something apart.)
+-        let apart = inputs.is_some() && (over.is_some() || !panes.is_empty());
++        let apart = inputs.is_some() && (intel || over.is_some() || !panes.is_empty());
+         // (A frame is not to be lost for it.)
+-        let plain = apart.then(|| self.plain(size, shown).map_err(streamline::retire).ok()).flatten();
+-        let chain = self.chain.as_ref().ok_or("there is no window")?;
++        let plain = apart.then(|| self.plain(size, shown).map_err(|why| {
++            if intel { generate::give_up(generate::Generator::Xess, why); } else { streamline::retire(why); }
++        }).ok()).flatten();
++        let chain = self.chain.as_mut().ok_or("there is no window")?;
+         // (By the window's own queue, if there is one: behind what the engine drew until now, and before what it draws next, maybe into the same pictures.)
+         if let Some(front) = &self.front {
+             let n = self.air.mark(&self.queue)?;
+@@ -334,7 +340,7 @@ impl State {
+                     field = Some(said);
+                     texture
+                 })
+-            } else if self.generated.on() {
++            } else if intel || self.generated.on() {
+                 None
+             } else {
+                 self.warp.shows(&self.device, &list, warp::Picture { texture, size: picture_is, format: format_of_it }, &mut flight.keeps)
+@@ -373,6 +379,10 @@ impl State {
+             barrier(&list, buffer, now, Use::Shown);
+             read
+         };
++        let prepared = if let Some(context) = &mut chain.intel {
++            if let Some(input) = &inputs { flight.keeps.push(Box::new(input.copies.clone())); }
++            context.prepare(&list, reflex::ticked_submission(), inputs.as_ref(), plain.as_ref().map(|p| &p.0), size)
++        } else { Ok(()) };
+         flight.pictures.push(picture);
+         self.covered += u64::from(over.is_some());
+         flight.pictures.extend(over.map(|(t, ..)| t));
+@@ -386,20 +396,34 @@ impl State {
+         if let Some(front) = &self.front {
+             front.air.before(&self.queue, front.air.n)?;
+         }
++        if let Err(why) = prepared {
++            generate::give_up(generate::Generator::Xess, why.clone());
++            return Err(why);
++        }
+         let marked = reflex::present_begin();
+         if through {
+             let plain = plain.as_ref().map(|p| &p.0);
+             streamline::before_present(&streamline::Shows { frame: marked, size, inputs: inputs.as_ref(), plain, field: field.as_ref(), canvas });
+         }
+         // (Who sees to the times of generated pictures wants no wait here.)
+-        let done = chain.present(if through { streamline::on() } else { self.generated.on() });
++        let paced = match &mut chain.intel {
++            Some(context) => context.present_id(marked),
++            None => Ok(if through { streamline::on() } else { self.generated.on() }),
++        };
++        let done = paced.and_then(|paced| chain.present(paced));
+         reflex::present_end(marked);
+         if through && let Err(why) = &done {
+             streamline::retire(why.clone());
+         }
++        if intel && let Err(why) = &done { generate::give_up(generate::Generator::Xess, why.clone()); }
+         super::lead::whole(marked);
+         done?;
+-        let between = if through { streamline::after_present() } else { 0 };
++        let between = if through { streamline::after_present() } else if let Some(context) = &mut chain.intel {
++            if chain.answered.get() == 0 { context.after_present() } else {
++                if let Err(why) = context.pause() { generate::give_up(generate::Generator::Xess, why); }
++                0
++            }
++        } else { 0 };
+         (0..between).for_each(|_| frames::given(true));
+         frames::given(false);
+         self.shown += 1;
+@@ -419,6 +443,7 @@ impl State {
+     fn let_go(&mut self) {
+         let Some(mut chain) = self.chain.take() else { return };
+         chain.targets.clear();
++        if chain.intel.is_some() { return; }
+         // (Programs that draw into the window's buffers, as overlays do, hold them until these change their size, and hold them for good if they
+         // never do.)
+         // SAFETY: nobody of ours has a buffer any more.
+@@ -428,12 +453,14 @@ impl State {
+     }
+
+     /// The window has a queue of its own for as long as we make pictures. Its buffers belong to one queue, so they are made anew when that changes.
+-    fn has_front(&mut self) -> Result<(), String> {
++    fn has_front(&mut self) -> Result<bool, String> {
+         let through = self.chain.as_ref().is_some_and(|c| c.through) || self.chain.is_none() && streamline::live();
+         // (Not for every film without generated pictures.)
+-        let wanted = !through && generate::wanted().is_ok_and(|each| each > 0 || self.front.is_some() && generate::stands().0 > 0);
+-        if wanted == self.front.is_some() {
+-            return Ok(());
++        let (count, who, available) = generate::stands();
++        let intel = !through && who == generate::Generator::Xess && count > 0 && available.is_ok();
++        let wanted = !through && !intel && available.is_ok_and(|each| each > 0 || self.front.is_some() && count > 0);
++        if wanted == self.front.is_some() && self.chain.as_ref().is_none_or(|c| c.intel.is_some() == intel) {
++            return Ok(intel);
+         }
+         self.catch_up()?;
+         self.settle()?;
+@@ -443,7 +470,7 @@ impl State {
+         self.generated.anew();
+         self.front = if wanted { Some(Front::new(&self.device)?) } else { None };
+         reflex::generates(wanted);
+-        Ok(())
++        Ok(intel)
+     }
+ }
+
+@@ -824,6 +851,8 @@ struct Chain {
+     buffers: u32,
+     /// They are Streamline's, which generates at their present ([`streamline`]).
+     through: bool,
++    // Drop the proxy and all back buffers before destroying Intel's context.
++    intel: Option<xefg::Context>,
+     /// They lie on the window and are not its own: it still has others that somebody holds.
+     _lies: Option<over::Over>,
+     /// Presents so far; what the last answered; how Windows brought them to the screen.
+@@ -833,7 +862,7 @@ struct Chain {
+ }
+
+ impl Chain {
+-    fn new(device: &ID3D12Device, queue: &ID3D12CommandQueue, window: usize, size: [u32; 2], format: DXGI_FORMAT) -> Result<Chain, String> {
++    fn new(device: &ID3D12Device, queue: &ID3D12CommandQueue, window: usize, size: [u32; 2], format: DXGI_FORMAT, intel: bool) -> Result<Chain, String> {
+         // SAFETY: a plain creation.
+         let factory: IDXGIFactory5 = unsafe { CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)) }.map_err(err("a window's buffers"))?;
+         let by_streamline = |rests| streamline::makes_buffers(&factory, rests).map(|by| by.and_then(|(front, queue)| Chain::made(device, &factory, (&front, &queue, streamline::BUFFERS), window, size, format)));
+@@ -846,6 +875,19 @@ impl Chain {
+             None => {}
+         }
+         let own = factory.cast().map_err(err("a window's buffers"))?;
++        if intel {
++            let tears = tearing(&factory);
++            let desc = described(size, format, BUFFERS, tears);
++            let made = xefg::Context::new(device, queue, &own, HWND(window as *mut _), &desc).and_then(|(context, swap)| {
++                let mut chain = Self::with(device, &factory, swap, window, (size, format, BUFFERS, tears), None)?;
++                chain.intel = Some(context);
++                Ok(chain)
++            });
++            match made {
++                Ok(chain) => return Ok(chain),
++                Err(why) => generate::give_up(generate::Generator::Xess, why),
++            }
++        }
+         let plain = Chain::made(device, &factory, (&own, queue, BUFFERS), window, size, format);
+         let Err(why) = &plain else { return plain };
+         if let Some(Ok(chain)) = by_streamline(true) {
+@@ -881,9 +923,7 @@ impl Chain {
+         let (front, queue, buffers) = by;
+         // SAFETY: plain creations for a window of this process.
+         let (tears, swap) = unsafe {
+-            let mut can = BOOL(0);
+-            let asked = factory.CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, (&raw mut can).cast(), size_of::<BOOL>() as u32);
+-            let tears = asked.is_ok() && can.as_bool() && !no_tears();
++            let tears = tearing(factory);
+             let desc = described(size, format, buffers, tears);
+             (tears, front.CreateSwapChainForHwnd(queue, HWND(window as *mut _), &desc, None, None).map_err(err("a window's buffers"))?)
+         };
+@@ -901,7 +941,7 @@ impl Chain {
+             let desc = D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: buffers, ..Default::default() };
+             let views = device.CreateDescriptorHeap(&desc).map_err(err("views of a window's buffers"))?;
+             let swap = swap.cast::<IDXGISwapChain3>().map_err(err("a window's buffers"))?;
+-            Chain { swap, window, size, format, tears, views, targets: Vec::new(), white: 0.0, buffers, through: false, _lies: lies, presents: Cell::new(0), answered: Cell::new(0), brought: Cell::new(-1) }
++            Chain { swap, window, size, format, tears, views, targets: Vec::new(), white: 0.0, buffers, through: false, intel: None, _lies: lies, presents: Cell::new(0), answered: Cell::new(0), brought: Cell::new(-1) }
+         };
+         chain.take(device)?;
+         tracing::info!(
+@@ -935,6 +975,7 @@ impl Chain {
+
+     /// The engine's picture has another size or format. (The card is through with every present.)
+     fn change(&mut self, device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> Result<(), String> {
++        if let Some(context) = &mut self.intel { context.pause()?; }
+         self.targets.clear();
+         // SAFETY: nobody has a buffer any more.
+         unsafe { self.swap.ResizeBuffers(self.buffers, size[0], size[1], format, flags(self.tears)) }.map_err(err("a window's buffers in another size"))?;
+@@ -974,7 +1015,7 @@ impl Chain {
+         const ASKS: u64 = 64;
+         let n = self.presents.get() + 1;
+         self.presents.set(n);
+-        if self.through || !n.is_multiple_of(ASKS) {
++        if self.through || self.intel.is_some() || !n.is_multiple_of(ASKS) {
+             return;
+         }
+         let mut now = DXGI_FRAME_STATISTICS_MEDIA::default();
+@@ -1015,6 +1056,13 @@ fn interval(paced: bool, can_wait: bool, asked: u32, no_tears: bool) -> u32 {
+     }
+ }
+
++fn tearing(factory: &IDXGIFactory5) -> bool {
++    let mut can = BOOL(0);
++    // SAFETY: a writable BOOL of the size required for this query.
++    let asked = unsafe { factory.CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, (&raw mut can).cast(), size_of::<BOOL>() as u32) };
++    asked.is_ok() && can.as_bool() && !no_tears()
++}
++
+ fn described(size: [u32; 2], format: DXGI_FORMAT, buffers: u32, tears: bool) -> DXGI_SWAP_CHAIN_DESC1 {
+     DXGI_SWAP_CHAIN_DESC1 {
+         Width: size[0],
+diff --git a/native/crates/suspect-pc/src/render/screen_generated.rs b/native/crates/suspect-pc/src/render/screen_generated.rs
+index 6c8b8d2..4b050da 100644
+--- a/native/crates/suspect-pc/src/render/screen_generated.rs
++++ b/native/crates/suspect-pc/src/render/screen_generated.rs
+@@ -54,7 +54,7 @@ impl Feature {
+         let library = match of.by {
+             Generator::Dlss => Library::Dlss(dlssg::Feature::new(list, of.of)?),
+             Generator::Fsr => Library::Fsr(fsrg::Generation::new(device, of.of, of.marks)?),
+-            Generator::Later(name) => return Err(format!("{name}'s is not here")),
++            Generator::Xess => return Err("XeSS-FG owns the swap chain".into()),
+         };
+         Ok(Feature { library, of })
+     }
+@@ -196,12 +196,13 @@ impl State {
+         generate::sweep();
+         let now = generate::stands();
+         let (count, who) = (now.0, now.1);
+-        let each = now.2.clone().unwrap_or(0);
++        let each = if who == Generator::Xess { 0 } else { now.2.clone().unwrap_or(0) };
+         let g = &mut self.generated;
+         if g.told.as_ref() != Some(&now) {
+             match &now.2 {
+                 Ok(0) if g.told.is_some() => tracing::info!("frame generation: off"),
+                 Ok(0) => {}
++                Ok(_) if who == Generator::Xess => tracing::info!("frame generation: XeSS-FG requested, waiting for Intel to confirm a pair"),
+                 Ok(n) => tracing::info!("frame generation: on, {}x by {who} ({}x was asked for)", n + 1, count + 1),
+                 Err(why) => tracing::warn!("frame generation: off, {}x was asked for: {why}", count + 1),
+             }
+diff --git a/native/crates/suspect-pc/src/render/screen_tests.rs b/native/crates/suspect-pc/src/render/screen_tests.rs
+index 383cd4a..9a4c90e 100644
+--- a/native/crates/suspect-pc/src/render/screen_tests.rs
++++ b/native/crates/suspect-pc/src/render/screen_tests.rs
+@@ -56,8 +56,8 @@ fn texture(gpu: &Gpu, all: &Textures, object: usize, [width, height]: [u32; 2],
+ }
+
+ fn fill(gpu: &Gpu, into: &ID3D12Resource, [width, height]: [u32; 2], format: u32, texel: impl Fn(u32, u32) -> u32) {
+-    const PITCH: u32 = 256;
+-    let from = committed(&gpu.device, D3D12_HEAP_TYPE_UPLOAD, u64::from(PITCH * height), D3D12_RESOURCE_FLAG_NONE);
++    let pitch = (width * 4).next_multiple_of(256);
++    let from = committed(&gpu.device, D3D12_HEAP_TYPE_UPLOAD, u64::from(pitch * height), D3D12_RESOURCE_FLAG_NONE);
+     let place = |r: &ID3D12Resource, kind, what| D3D12_TEXTURE_COPY_LOCATION {
+         // SAFETY: a borrowed pointer nobody releases.
+         pResource: unsafe { std::mem::transmute_copy(r) },
+@@ -70,12 +70,12 @@ fn fill(gpu: &Gpu, into: &ID3D12Resource, [width, height]: [u32; 2], format: u32
+         from.Map(0, None, Some(&mut p)).unwrap();
+         for y in 0..height {
+             for x in 0..width {
+-                p.cast::<u8>().add((PITCH * y + 4 * x) as usize).cast::<u32>().write(texel(x, y));
++                p.cast::<u8>().add((pitch * y + 4 * x) as usize).cast::<u32>().write(texel(x, y));
+             }
+         }
+         let rows = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+             Offset: 0,
+-            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT(format as i32), Width: width, Height: height, Depth: 1, RowPitch: PITCH },
++            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT(format as i32), Width: width, Height: height, Depth: 1, RowPitch: pitch },
+         };
+         let to = place(into, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 });
+         let of = place(&from, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: rows });
+@@ -584,6 +584,52 @@ fn an_interface_for_an_ordinary_screen_is_brought_to_a_bright_one() {
+     assert!(said.is_empty(), "{}", said.join(" | "));
+ }
+
++#[test]
++#[ignore = "run alone with Intel's libxell.dll and libxess_fg.dll and a supported D3D12 card"]
++fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
++    const SIZE: [u32; 2] = [1280, 720];
++    let gpu = Gpu::get().expect("D3D12 card");
++    generate::ask_generator(Some(3));
++    generate::ask(1);
++    assert_eq!(generate::wanted(), Ok(1));
++    let textures = Arc::new(Textures::new(&gpu.device).unwrap());
++    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), hidden, |_| Vec::new()).unwrap();
++    let (scene, over) = (0x100usize, 0x200usize);
++    let picture = texture(&gpu, &textures, scene, SIZE, 28, |x, y| 0xff000000 | (x ^ y));
++    let _hud = texture(&gpu, &textures, over, SIZE, 28, |x, y| if x < 120 && y < 80 { 0xffffffff } else { 0 });
++    let depth = textures.of(0x300, &[3, 0, 0, 0, SIZE[0], 0, SIZE[1], 1 | 1 << 16, 40, 1, 0, 0, 2, 0]).unwrap();
++    fill(&gpu, &depth.resource, SIZE, 40, |_, _| 0.5f32.to_bits());
++    let vectors = texture(&gpu, &textures, 0x400, SIZE, 34, |_, _| 0);
++    let planes = [plane(&scene, 0), plane(&over, 0)];
++    let mut pairs = [0, 0];
++    for n in 0..18u64 {
++        if n != 0 { reflex::test_submission(); }
++        if n != 9 {
++            fill(&gpu, &picture.resource, SIZE, 28, |x, y| if (x + n as u32 * 6) % 200 < 64 && y > 100 { 0xff00ff00 } else { 0xff101010 });
++            let mut inputs = None;
++            gpu.run(|l| inputs = generate::copied(l, &depth, &vectors, generate::tests::SAID_LARGE));
++            let mut inputs = inputs.unwrap_or_else(|| panic!("{:?}", generate::wanted()));
++            inputs.view = Some(generate::tests::view_at(n as f32 * 0.1));
++            generate::recorded(1 << 40 | n, inputs);
++            generate::ran(1 << 40 | n);
++        }
++        unsafe { screen.show(2, planes.as_ptr()) };
++        assert_eq!(generate::wanted(), Ok(1));
++        assert!(xefg::live(), "{}", screen.line());
++        assert_eq!(generate::to_a_frame(), u32::from(xefg::generated()), "count only confirmed pairs");
++        if n == 9 { assert!(!xefg::generated()); } else { pairs[usize::from(n > 9)] += u32::from(xefg::generated()); }
++        std::thread::sleep(std::time::Duration::from_millis(20));
++    }
++    generate::ask(0);
++    unsafe { screen.show(2, planes.as_ptr()) };
++    let state = lock(&screen.0);
++    assert!(state.whys.is_empty(), "{:?}", state.whys);
++    assert!(state.front.is_none() && state.chain.as_ref().is_some_and(|c|c.intel.is_none()) && !xefg::live());
++    let complaints = gpu.complaints();
++    assert!(complaints.is_empty(), "{}", complaints.join(" | "));
++    assert!(pairs.into_iter().all(|n| n > 0), "confirmed pairs before/after the gap: {pairs:?}");
++}
++
+ /// The driver's own library makes pictures between ours and the window shows them all, in turn. Only with `HUSTLER_DLSSG=1` (the library stays for the
+ /// whole process), on a card that has it; `HUSTLER_DLSSG=neural`: of what neural rendering makes of ours; `HUSTLER_DLSSG=fsr`: by AMD's library, from
+ /// the folder `SUSPECT_NATIVE_FSR_PATH` names.
+diff --git a/native/crates/suspect-pc/src/render/xefg.rs b/native/crates/suspect-pc/src/render/xefg.rs
+new file mode 100644
+index 0000000..ac12f1a
+--- /dev/null
++++ b/native/crates/suspect-pc/src/render/xefg.rs
+@@ -0,0 +1,674 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//! Intel's 2x swap chain, not a producer for Native's presentation thread.
++//! ABI adapted from Suspect Classic (engine/crates/suspect-gpu/src/xefg.rs)
++//! against Intel XeSS SDK v3.0.2. No SDK files are linked or distributed.
++use super::generate::{self, Inputs, Lie};
++use std::ffi::c_void;
++use std::os::windows::ffi::OsStrExt;
++use std::ptr::{null, null_mut};
++use std::sync::atomic::{
++    AtomicBool,
++    Ordering::{Acquire, Release},
++};
++use std::sync::{Mutex, OnceLock};
++use windows::Win32::Foundation::HWND;
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::*;
++use windows::core::{GUID, Interface};
++use windows_sys::Win32::System::LibraryLoader::{
++    GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
++};
++
++type Handle = *mut c_void;
++
++// xefg_swapchain.h, xefg_swapchain_d3d12.h, xell.h (XeSS SDK 3.0).
++const INIT_INVERTED_DEPTH: u32 = 1 << 0;
++const RES_HUDLESS_COLOR: u32 = 0;
++const RES_DEPTH: u32 = 1;
++const RES_MOTION_VECTOR: u32 = 2;
++const RV_ONLY_NOW: u32 = 1;
++const UI_MODE_BACKBUFFER_HUDLESS: u32 = 4;
++
++#[repr(C)]
++struct InitParams {
++    application_swap_chain: *mut c_void,
++    init_flags: u32,
++    max_interpolated_frames: u32,
++    creation_node_mask: u32,
++    visible_node_mask: u32,
++    temp_buffer_heap: *mut c_void,
++    buffer_heap_offset: u64,
++    temp_texture_heap: *mut c_void,
++    texture_heap_offset: u64,
++    pipeline_library: *mut c_void,
++    ui_mode: u32,
++}
++
++#[repr(C)]
++struct ResourceData {
++    kind: u32,
++    validity: u32,
++    base: [u32; 2],
++    size: [u32; 2],
++    resource: *mut c_void,
++    incoming_state: i32,
++}
++
++#[repr(C)]
++struct FrameConstants {
++    view: [f32; 16],
++    projection: [f32; 16],
++    jitter: [f32; 2],
++    motion_scale: [f32; 2],
++    reset_history: u32,
++    frame_render_time: f32,
++}
++
++#[repr(C)]
++#[derive(Default)]
++struct PresentStatus {
++    frames_presented: u32,
++    frame_gen_result: i32,
++    is_frame_gen_enabled: u32,
++}
++
++#[repr(C)]
++#[derive(Default)]
++struct Version {
++    major: u16,
++    minor: u16,
++    patch: u16,
++    reserved: u16,
++}
++
++#[repr(C)]
++struct SleepParams {
++    minimum_interval_us: u32,
++    bits: u32,
++}
++
++const _: () = {
++    assert!(size_of::<InitParams>() == 72);
++    assert!(size_of::<ResourceData>() == 40);
++    assert!(size_of::<FrameConstants>() == 152);
++};
++
++// Keep each exact SDK export and its signature together.
++macro_rules! exports {
++    ($fg:ident, $xell:ident; $( $field:ident: $ty:ty = $module:ident, $name:literal; )+) => {
++        struct Api { $( $field: $ty, )+ }
++        impl Api {
++            // SAFETY: the caller supplies pinned module handles for the two SDK DLLs.
++            unsafe fn resolve($fg: Handle, $xell: Handle) -> Result<Self,String> {
++                Ok(Self { $( $field: {
++                    let ptr = unsafe { GetProcAddress($module, $name.as_ptr().cast()) }
++                        .ok_or_else(||format!("missing Intel export {:?}", $name))?;
++                    unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(ptr) }
++                }, )+ })
++            }
++        }
++    };
++}
++
++exports! { fg, xell;
++    set_ui: unsafe extern "C" fn(Handle, u32) -> i32 = fg, c"xefgSwapChainSetUiCompositionState";
++    version: unsafe extern "C" fn(*mut Version) -> i32 = fg, c"xefgSwapChainGetVersion";
++    xell_version: unsafe extern "C" fn(*mut Version) -> i32 = xell, c"xellGetVersion";
++    create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32 = fg, c"xefgSwapChainD3D12CreateContext";
++    set_latency: unsafe extern "C" fn(Handle, Handle) -> i32 = fg, c"xefgSwapChainSetLatencyReduction";
++    init_from_desc: unsafe extern "C" fn(
++        Handle,
++        HWND,
++        *const DXGI_SWAP_CHAIN_DESC1,
++        *const c_void,
++        *mut c_void,
++        *mut c_void,
++        *const InitParams,
++    ) -> i32 = fg, c"xefgSwapChainD3D12InitFromSwapChainDesc";
++    swap_chain_ptr: unsafe extern "C" fn(Handle, *const GUID, *mut *mut c_void) -> i32 = fg, c"xefgSwapChainD3D12GetSwapChainPtr";
++    set_interpolated: unsafe extern "C" fn(Handle, u32) -> i32 = fg, c"xefgSwapChainSetNumInterpolatedFrames";
++    set_enabled: unsafe extern "C" fn(Handle, u32) -> i32 = fg, c"xefgSwapChainSetEnabled";
++    tag_resource: unsafe extern "C" fn(Handle, *mut c_void, u32, *const ResourceData) -> i32 = fg, c"xefgSwapChainD3D12TagFrameResource";
++    tag_constants: unsafe extern "C" fn(Handle, u32, *const FrameConstants) -> i32 = fg, c"xefgSwapChainTagFrameConstants";
++    set_present_id: unsafe extern "C" fn(Handle, u32) -> i32 = fg, c"xefgSwapChainSetPresentId";
++    last_status: unsafe extern "C" fn(Handle, *mut PresentStatus) -> i32 = fg, c"xefgSwapChainGetLastPresentStatus";
++    xell_create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32 = xell, c"xellD3D12CreateContext";
++    xell_sleep_mode: unsafe extern "C" fn(Handle, *const SleepParams) -> i32 = xell, c"xellSetSleepMode";
++    xell_sleep: unsafe extern "C" fn(Handle, u32) -> i32 = xell, c"xellSleep";
++    xell_marker: unsafe extern "C" fn(Handle, u32, u32) -> i32 = xell, c"xellAddMarkerData";
++    destroy: unsafe extern "C" fn(Handle) -> i32 = fg, c"xefgSwapChainDestroy";
++    xell_destroy: unsafe extern "C" fn(Handle) -> i32 = xell, c"xellDestroyContext";
++}
++
++static API: OnceLock<Result<Api, String>> = OnceLock::new();
++static FAILURE: OnceLock<String> = OnceLock::new();
++
++pub(super) fn refuse(why: String) {
++    let _ = FAILURE.set(why);
++}
++
++fn api() -> Result<&'static Api, String> {
++    if let Some(why) = FAILURE.get() {
++        return Err(why.clone());
++    }
++    API.get_or_init(load).as_ref().map_err(Clone::clone)
++}
++
++pub(super) fn available() -> Result<u32, String> {
++    api().map(|_| 1)
++}
++
++fn load() -> Result<Api, String> {
++    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
++    // Pin both modules for the lifetime of the function table. No working-directory or PATH lookup.
++    let library = |name: &str| {
++        let file = exe.with_file_name(name);
++        let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
++        // SAFETY: absolute UTF-16 path with a terminating zero.
++        let module = unsafe {
++            LoadLibraryExW(
++                path.as_ptr(),
++                null_mut(),
++                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
++            )
++        };
++        if module.is_null() {
++            Err(format!(
++                "could not load {name} beside the Native program: {}",
++                std::io::Error::last_os_error()
++            ))
++        } else {
++            Ok(module)
++        }
++    };
++    for name in ["libxess_fg.dll", "libxell.dll"] {
++        if !exe.with_file_name(name).is_file() {
++            return Err(format!(
++                "put Intel's {name} beside the Native program and restart"
++            ));
++        }
++    }
++    let xell = library("libxell.dll")?;
++    let fg = library("libxess_fg.dll")?;
++    // SAFETY: handles from LoadLibraryExW above, pinned for the lifetime of API.
++    let api = unsafe { Api::resolve(fg, xell) }?;
++    for (name, get) in [("XeSS-FG", api.version), ("XeLL", api.xell_version)] {
++        let mut version = Version::default();
++        // SAFETY: writable C version structure.
++        check(name, unsafe { get(&mut version) })?;
++        let Version {
++            major,
++            minor,
++            patch,
++            ..
++        } = version;
++        tracing::info!("{name} {major}.{minor}.{patch}");
++        #[cfg(test)]
++        eprintln!("{name} {major}.{minor}.{patch}");
++        if major != 1 || minor < 3 {
++            return Err(format!("unsupported {name} {major}.{minor}.{patch}"));
++        }
++    }
++    Ok(api)
++}
++
++fn check(call: &str, code: i32) -> Result<(), String> {
++    if code == 0 {
++        Ok(())
++    } else {
++        Err(format!("{call} returned {code}"))
++    }
++}
++
++// Only markers cross threads. Unpublish under the same lock before destroying either context.
++static LIVE: AtomicBool = AtomicBool::new(false);
++struct Latency {
++    api: &'static Api,
++    handle: usize,
++    // Activation can bisect a frame. Never send markers for an old context or for an
++    // unticked presentation; XeLL requires sleep first for this exact ID.
++    slept: [u32; 64],
++}
++static LATENCY: Mutex<Option<Latency>> = Mutex::new(None);
++fn slept(id: u32) -> bool {
++    id != 0
++        && LATENCY
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .as_ref()
++            .is_some_and(|l| l.slept[id as usize % 64] == id)
++}
++pub(super) fn live() -> bool {
++    LIVE.load(Acquire)
++}
++
++pub(super) fn marker(id: u64, kind: Option<u32>) -> i32 {
++    let mut held = LATENCY.lock().unwrap_or_else(|e| e.into_inner());
++    let Some(latency) = held.as_mut() else {
++        return 0;
++    };
++    let (api, ll) = (latency.api, latency.handle);
++    let slot = &mut latency.slept[id as usize % 64];
++    if id as u32 == 0 || kind.is_some() && *slot != id as u32 {
++        return 0;
++    }
++    // SAFETY: held prevents teardown. Native's six tick, submit and present markers have XeLL's numbering.
++    let code = unsafe {
++        match kind {
++            Some(k) => (api.xell_marker)(ll as Handle, id as u32, k),
++            None => (api.xell_sleep)(ll as Handle, id as u32),
++        }
++    };
++    if kind.is_none() && code == 0 {
++        *slot = id as u32;
++    }
++    if kind == Some(5) {
++        *slot = 0;
++    }
++    if code < 0 {
++        refuse(format!("XeLL marker {kind:?} returned {code}"));
++    }
++    code
++}
++
++pub(super) struct Context {
++    api: &'static Api,
++    fg: Handle,
++    ll: Handle,
++    _queue: ID3D12CommandQueue,
++    enabled: bool,
++    last: Option<u32>,
++    confirmed: bool,
++}
++// SAFETY: Screen's state lock serializes all operations on the swap chain, including Drop.
++// The only shared handle (XeLL) is separately protected by LATENCY.
++unsafe impl Send for Context {}
++
++impl Drop for Context {
++    fn drop(&mut self) {
++        let mut held = LATENCY.lock().unwrap_or_else(|e| e.into_inner());
++        if held.as_ref().is_some_and(|l| l.handle == self.ll as usize) {
++            LIVE.store(false, Release);
++            *held = None;
++        }
++        // SAFETY: any proxy and its buffers have gone first. XeLL must outlive XeFG.
++        unsafe {
++            if !self.fg.is_null() {
++                let code = (self.api.destroy)(self.fg);
++                if code != 0 {
++                    tracing::warn!(
++                        "XeSS-FG destroy returned {code}; retaining its latency context"
++                    );
++                    refuse(format!("XeSS-FG destroy returned {code}"));
++                    return;
++                }
++            }
++            if !self.ll.is_null() {
++                (self.api.xell_destroy)(self.ll);
++            }
++        }
++    }
++}
++
++impl Context {
++    pub(super) fn new(
++        device: &ID3D12Device,
++        queue: &ID3D12CommandQueue,
++        factory: &IDXGIFactory2,
++        window: HWND,
++        desc: &DXGI_SWAP_CHAIN_DESC1,
++    ) -> Result<(Self, IDXGISwapChain1), String> {
++        let api = api()?;
++        let mut this = Self {
++            api,
++            fg: null_mut(),
++            ll: null_mut(),
++            _queue: queue.clone(),
++            enabled: false,
++            last: None,
++            confirmed: false,
++        };
++        // SAFETY: all COM arguments stay alive through initialization; no external heaps, library or application swap chain.
++        let swap = unsafe {
++            check(
++                "xellD3D12CreateContext",
++                (api.xell_create)(device.as_raw(), &mut this.ll),
++            )?;
++            if this.ll.is_null() {
++                return Err("no XeLL context".into());
++            }
++            check(
++                "xellSetSleepMode",
++                (api.xell_sleep_mode)(
++                    this.ll,
++                    &SleepParams {
++                        minimum_interval_us: 0,
++                        bits: 1,
++                    },
++                ),
++            )?;
++            check(
++                "xefgSwapChainD3D12CreateContext",
++                (api.create)(device.as_raw(), &mut this.fg),
++            )?;
++            let fg = this.fg;
++            if fg.is_null() {
++                return Err("no XeSS-FG context".into());
++            }
++            check("SetLatencyReduction", (api.set_latency)(fg, this.ll))?;
++            let params = InitParams {
++                init_flags: INIT_INVERTED_DEPTH,
++                max_interpolated_frames: 1,
++                ui_mode: UI_MODE_BACKBUFFER_HUDLESS,
++                ..std::mem::zeroed()
++            };
++            check(
++                "InitFromSwapChainDesc",
++                (api.init_from_desc)(
++                    fg,
++                    window,
++                    desc,
++                    null(),
++                    queue.as_raw(),
++                    factory.as_raw(),
++                    &params,
++                ),
++            )?;
++            check("SetUiCompositionState", (api.set_ui)(fg, 1))?;
++            check("SetNumInterpolatedFrames", (api.set_interpolated)(fg, 1))?;
++            check("SetEnabled", (api.set_enabled)(fg, 0))?;
++            let mut raw = null_mut();
++            check(
++                "GetSwapChainPtr",
++                (api.swap_chain_ptr)(fg, &IDXGISwapChain4::IID, &mut raw),
++            )?;
++            if raw.is_null() {
++                return Err("no Intel swap chain".into());
++            }
++            IDXGISwapChain4::from_raw(raw)
++                .cast::<IDXGISwapChain1>()
++                .map_err(|e| e.to_string())?
++        };
++        let mut held = LATENCY.lock().unwrap_or_else(|e| e.into_inner());
++        if held.is_some() {
++            return Err("XeLL already owns a window".into());
++        }
++        *held = Some(Latency {
++            api,
++            handle: this.ll as usize,
++            slept: [0; 64],
++        });
++        GENERATED.store(false, Release);
++        LIVE.store(true, Release);
++        tracing::info!(
++            "frame generation: Intel XeSS-FG swap chain ready (2x, XeLL, HUD-less colour)"
++        );
++        Ok((this, swap))
++    }
++
++    pub(super) fn pause(&mut self) -> Result<(), String> {
++        self.last = None;
++        GENERATED.store(false, Release);
++        if self.enabled {
++            // SAFETY: this is the sole owner; no concurrent Present.
++            check("disable XeSS-FG", unsafe {
++                (self.api.set_enabled)(self.fg, 0)
++            })?;
++            self.enabled = false;
++        }
++        Ok(())
++    }
++
++    pub(super) fn prepare(
++        &mut self,
++        list: &ID3D12GraphicsCommandList7,
++        id: Option<u32>,
++        inputs: Option<&Inputs>,
++        plain: Option<&ID3D12Resource>,
++        size: [u32; 2],
++    ) -> Result<(), String> {
++        let Some(((id, inputs), plain)) = id.filter(|id| slept(*id)).zip(inputs).zip(plain) else {
++            return self.pause();
++        };
++        let Some(constants) = constants(id, self.last, inputs.said, inputs.view.as_ref()) else {
++            return self.pause();
++        };
++        let tag = || -> Result<(), String> {
++            if !self.enabled {
++                // SAFETY: initialized and not presenting.
++                check("enable XeSS-FG", unsafe {
++                    (self.api.set_enabled)(self.fg, 1)
++                })?;
++            }
++            // SAFETY: the list is open, all three textures are in COMMON, and their owners stay
++            // with this flight until completion. ONLY_NOW records copies before returning.
++            unsafe {
++                check(
++                    "TagFrameConstants",
++                    (self.api.tag_constants)(self.fg, id, &constants),
++                )?;
++                for (kind, resource, extent) in [
++                    (RES_DEPTH, &inputs.copies.depth, inputs.said.render),
++                    (
++                        RES_MOTION_VECTOR,
++                        &inputs.copies.vectors,
++                        inputs.said.vectors_size,
++                    ),
++                    (RES_HUDLESS_COLOR, plain, size),
++                ] {
++                    let desc = resource.GetDesc();
++                    if desc.Width < u64::from(extent[0]) || desc.Height < extent[1] {
++                        return Err("XeSS-FG input exceeds its texture".into());
++                    }
++                    let data = ResourceData {
++                        kind,
++                        validity: RV_ONLY_NOW,
++                        base: [0; 2],
++                        size: extent,
++                        resource: resource.as_raw(),
++                        incoming_state: D3D12_RESOURCE_STATE_COPY_SOURCE.0,
++                    };
++                    generate::turn(list, &[resource], Lie::Home, Lie::CopiedFrom);
++                    let answer = (self.api.tag_resource)(self.fg, list.as_raw(), id, &data);
++                    generate::turn(list, &[resource], Lie::CopiedFrom, Lie::Home);
++                    check("TagFrameResource", answer)?;
++                }
++            }
++            Ok(())
++        };
++        let result = tag();
++        self.enabled = true;
++        if let Err(why) = result {
++            generate::give_up(generate::Generator::Xess, why);
++            return self.pause();
++        }
++        self.last = Some(id);
++        Ok(())
++    }
++
++    pub(super) fn present_id(&mut self, frame: u64) -> Result<bool, String> {
++        if self.enabled {
++            let id = frame as u32;
++            if self.last != Some(id) || FAILURE.get().is_some() {
++                self.pause()?;
++            }
++            // SAFETY: set only the id whose resources were just submitted, before Present.
++            else if let Err(why) = check("SetPresentId", unsafe {
++                (self.api.set_present_id)(self.fg, id)
++            }) {
++                generate::give_up(generate::Generator::Xess, why);
++                self.pause()?;
++            }
++        }
++        Ok(self.enabled)
++    }
++
++    pub(super) fn after_present(&mut self) -> u32 {
++        if !self.enabled {
++            return 0;
++        }
++        let mut status = PresentStatus::default();
++        // SAFETY: completed call to Present on this context's proxy; writable status.
++        let result = unsafe { (self.api.last_status)(self.fg, &mut status) };
++        let made = extra(result, &status);
++        GENERATED.store(made != 0, Release);
++        #[cfg(test)]
++        eprintln!(
++            "XeSS-FG: {:?} status={result} enabled={} result={} presented={}",
++            self.last,
++            status.is_frame_gen_enabled,
++            status.frame_gen_result,
++            status.frames_presented
++        );
++        if made > 0 && !self.confirmed {
++            self.confirmed = true;
++            tracing::info!("XeSS-FG: Intel reports two frames presented for one rendered");
++        }
++        if result < 0 || status.frame_gen_result < 0 {
++            generate::give_up(
++                generate::Generator::Xess,
++                format!(
++                    "GetLastPresentStatus {result}, interpolation {}",
++                    status.frame_gen_result
++                ),
++            );
++        }
++        made
++    }
++}
++
++static GENERATED: AtomicBool = AtomicBool::new(false);
++pub(super) fn generated() -> bool {
++    live() && GENERATED.load(Acquire)
++}
++
++fn extra(result: i32, status: &PresentStatus) -> u32 {
++    u32::from(
++        result == 0
++            && status.is_frame_gen_enabled != 0
++            && status.frame_gen_result == 0
++            && status.frames_presented == 2,
++    )
++}
++
++fn constants(
++    id: u32,
++    previous: Option<u32>,
++    s: generate::Said,
++    view: Option<&generate::View>,
++) -> Option<FrameConstants> {
++    let view = view?;
++    if id == 0
++        || !s.inverted
++        || s.vectors_jittered
++        || s.vectors_size != s.render
++        || s.render.contains(&0)
++        || !s.jitter.iter().all(|v| v.abs() <= 0.5)
++        || !s.vectors_scale.iter().all(|v| v.is_finite())
++    {
++        return None;
++    }
++    let matrix = |m| generate::single(m).as_flattened().try_into().ok();
++    let view_matrix: [f32; 16] = matrix(&view.from_world)?;
++    let projection: [f32; 16] = matrix(&view.to_clip)?;
++    if !view_matrix.iter().chain(&projection).all(|v| v.is_finite()) {
++        return None;
++    }
++    Some(FrameConstants {
++        view: view_matrix,
++        projection,
++        jitter: s.jitter,
++        motion_scale: s.vectors_scale.map(|v| if v == 0.0 { 1.0 } else { v }),
++        reset_history: u32::from(s.reset || previous != Some(id - 1)),
++        frame_render_time: 0.0,
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn history_requires_consecutive_ticks_and_compatible_inputs() {
++        use generate::tests::{SAID_LARGE, view_at};
++        let view = view_at(0.2);
++        let frame = |id, prev, said| constants(id, prev, said, Some(&view));
++        assert!(constants(1, None, SAID_LARGE, None).is_none());
++        assert!(frame(0, None, SAID_LARGE).is_none());
++        assert_eq!(frame(9, Some(8), SAID_LARGE).unwrap().reset_history, 0);
++        for prev in [None, Some(7), Some(9)] {
++            assert_eq!(frame(9, prev, SAID_LARGE).unwrap().reset_history, 1);
++        }
++        let mut s = SAID_LARGE;
++        s.reset = true;
++        assert_eq!(frame(9, Some(8), s).unwrap().reset_history, 1);
++        for invalid in [
++            generate::Said {
++                inverted: false,
++                ..s
++            },
++            generate::Said {
++                vectors_jittered: true,
++                ..s
++            },
++            generate::Said {
++                vectors_size: [640, 360],
++                ..s
++            },
++            generate::Said {
++                jitter: [f32::NAN, 0.],
++                ..s
++            },
++            generate::Said {
++                vectors_scale: [1., f32::INFINITY],
++                ..s
++            },
++        ] {
++            assert!(frame(9, Some(8), invalid).is_none());
++        }
++    }
++
++    #[test]
++    fn only_a_successful_pair_counts_as_one_extra() {
++        let ok = PresentStatus {
++            is_frame_gen_enabled: 1,
++            frame_gen_result: 0,
++            frames_presented: 2,
++        };
++        assert_eq!(extra(0, &ok), 1);
++        for code in [-1, 1] {
++            assert_eq!(extra(code, &ok), 0);
++            assert_eq!(
++                extra(
++                    0,
++                    &PresentStatus {
++                        frame_gen_result: code,
++                        ..ok
++                    }
++                ),
++                0
++            );
++        }
++        assert_eq!(
++            extra(
++                0,
++                &PresentStatus {
++                    is_frame_gen_enabled: 0,
++                    ..ok
++                }
++            ),
++            0
++        );
++        for n in [0, 1, 3, u32::MAX] {
++            assert_eq!(
++                extra(
++                    0,
++                    &PresentStatus {
++                        frames_presented: n,
++                        ..ok
++                    }
++                ),
++                0
++            );
++        }
++    }
++}

@@ -2,7 +2,7 @@
 //! SUSPECT NATIVE's options in this window. They are the lines of its own two files beside the saves, `settings.ini`
 //! and `menu_style.ini` (its F1 menu), so there is one store and the last choice wins. A line is replaced in its place,
 //! the rest of the file stays as it is, and nothing is written while a game is open: Native keeps the file in memory.
-//! The keys and words are those of its `suspect-game/src/settings.rs` (xess is left out: the program has none) and of
+//! The keys and words are those of its `suspect-game/src/settings.rs` (XeSS here is a frame generator, not an upscaler) and of
 //! `panels/f1/extra.rs`. Left out as they do nothing: volumetrics_quality, water_quality, vrs_enabled, desired_fps and
 //! the rows nobody reads. global_illumination_quality stops at "high": "ultra" lacks guards Classic has.
 
@@ -68,7 +68,7 @@ const DEFS: &[Def] = &[
     d("rr_preset", "nvidia", "upscaling", &["d", "e"], "live", INI, RTX),
     d("dlss_preset", "nvidia", "upscaling", &["k", "j", "m", "l"], "live", INI, RTX),
     d("frame_generation", "nvidia", "fg", &["off", "2x", "3x", "4x", "5x", "6x"], "live", INI, ANY),
-    d("frame_generator", "nvidia", "fg", &["dlss", "fsr"], "live", INI, ANY),
+    d("frame_generator", "nvidia", "fg", &["dlss", "fsr", "xess"], "live", INI, ANY),
     d("stay_under_screen", "nvidia", "fg", &["off", "on"], "live", INI, ANY),
     d("reflex", "nvidia", "latency", &["off", "on", "boost"], "live", INI, NV),
     d("frame_warp", "nvidia", "latency", &["off", "on"], "live", INI, RTX),
@@ -467,6 +467,16 @@ mod tests {
         // The menu's file has no `default`: the line goes.
         assert_eq!(with("language = es\naniso = 8\n", def("aniso"), ""), "language = es\n");
         assert_eq!(with("", def("aniso"), "8"), "aniso = 8\n");
+    }
+
+    #[test]
+    fn xess_frame_generation_does_not_select_an_upscaler() {
+        let generator = def("frame_generator");
+        assert!(generator.values.contains(&"xess"));
+        let file = with("[picture]\nupscaler = fsr\nframe_generation = 2x\n", generator, "xess");
+        assert_eq!(said(&file, "frame_generator"), "xess");
+        assert_eq!(said(&file, "upscaler"), "fsr");
+        assert_eq!(said(&file, "frame_generation"), "2x");
     }
 
     #[test]

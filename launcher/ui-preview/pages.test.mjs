@@ -60,6 +60,28 @@ const drawn = (main) => main.querySelectorAll('[data-option]').map((el) => el.ge
   }
 }
 
+// Choosing XeSS-FG must not change the upscaler.
+{
+  const w = await open('?later&engines=native');
+  w.use('en');
+  await w.go('nvidia');
+  const row = (key) => w.main.querySelectorAll('[data-option]').find((el) => el.getAttribute('data-option') === key);
+  const generator = row('frame_generator');
+  assert.ok(generator.textContent.includes('Intel XeSS-FG'));
+  assert.ok(!row('upscaler').textContent.includes('XeSS-FG'));
+  const list = generator.querySelector('select');
+  if (list) {
+    list.value = 'xess';
+    await list.fire('change');
+  } else {
+    await generator.querySelectorAll('button').find((b) => b.textContent.includes('XeSS')).fire('click');
+  }
+  const sent = w.calls.filter(([name]) => name === 'native_options_change');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1].changes[0].key, 'frame_generator');
+  assert.equal(sent[0][1].changes[0].value, 'xess');
+}
+
 const later = await open('?later&bad&updates');
 assert.equal(later.S.boot.settings_file, 'suspect.toml');
 later.S.raw = true;
