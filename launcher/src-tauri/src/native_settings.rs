@@ -636,6 +636,16 @@ mod tests {
     }
 
     #[test]
+    fn xess_frame_generation_does_not_select_an_upscaler() {
+        let generator = def("frame_generator");
+        assert!(generator.values.contains(&"xess"));
+        let file = with("[picture]\nupscaler = fsr\nframe_generation = 2x\n", generator, "xess");
+        assert_eq!(said(&file, "frame_generator"), "xess");
+        assert_eq!(said(&file, "upscaler"), "fsr");
+        assert_eq!(said(&file, "frame_generation"), "2x");
+    }
+
+    #[test]
     fn every_value_of_the_profile_is_one_of_its_option() {
         for (key, value) in PS5_PRO {
             assert!(value.is_empty() || def(key).values.contains(value), "{key} = {value}");

@@ -106,6 +106,35 @@ const drawn = (main) => main.querySelectorAll('[data-option]').map((el) => el.ge
   }
 }
 
+// Choosing XeSS-FG must preserve the selected upscaler and generation count.
+{
+  const w = await open('?later&engines=native&nativeversion=v3.2.0');
+  w.use('en');
+  await w.go('nvidia');
+  const row = (key) => w.main.querySelectorAll('[data-option]').find((el) => el.getAttribute('data-option') === key);
+  assert.ok(['button', 'option'].some((tag) => row('frame_generator').querySelectorAll(tag).some((el) => el.textContent === 'Intel XeSS')));
+  const choices = [['upscaler', 'fsr'], ['frame_generation', 'off'], ['frame_generation', '2x'], ['frame_generator', 'xess']];
+  for (const [key, value] of choices) {
+    const control = row(key);
+    const list = control.querySelector('select');
+    if (list) {
+      assert.ok(list.querySelectorAll('option').some((o) => o.value === value), `${key}: ${value}`);
+      list.value = value;
+      await list.fire('change');
+    } else {
+      const label = w.window.nativeWord(key, value);
+      await control.querySelectorAll('button').find((b) => b.textContent === label).fire('click');
+    }
+  }
+  const sent = w.calls.filter(([name]) => name === 'native_options_change');
+  assert.deepEqual(Array.from(sent, ([, { changes }]) => {
+    assert.equal(changes.length, 1);
+    return [changes[0].key, changes[0].value];
+  }), choices);
+  const { rows } = await w.core.invoke('native_options');
+  for (const [key, value] of new Map(choices)) assert.equal(rows.find((r) => r.id === key).value, value, key);
+}
+
 const later = await open('?later&bad&updates');
 assert.equal(later.S.boot.settings_file, 'suspect.toml');
 later.S.raw = true;

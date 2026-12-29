@@ -200982,6 +200982,73 @@ index 4a81b8869ad3ece0eef3ed1aea874d59c1e9bfbb..e49a611266e109b22a0d57f6f7f8750a
    them (`9a33a94e28209a2f`). Ours takes for each point the rays around it that fit the slope of its own wave, and its own light of the frames before from
    where that wave was, held to what the rays around it say. The camera of the frame before stands in the engine's constants (at 0x1a0). Two pictures of 8
 
+From 03f164ab337f509a68f5997fdb751b92d2b85e55 Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Tue, 29 Dec 2026 17:17:59 -0600
+Subject: [PATCH] Native: exercise ordinary presents when XeLL is missing
+
+Request Intel frame generation through disable and retry on the 3.2.0 implementation. Check the real swap chain and its present count without assuming a multiplier means extra frames.
+
+Co-authored-by: Codex <codex@openai.com>
+
+diff --git a/native/crates/suspect-pc/src/render/screen_tests.rs b/native/crates/suspect-pc/src/render/screen_tests.rs
+index c33d101..d14312e 100644
+--- a/native/crates/suspect-pc/src/render/screen_tests.rs
++++ b/native/crates/suspect-pc/src/render/screen_tests.rs
+@@ -5,6 +5,53 @@ use windows::core::w;
+ use super::super::testgpu::{Gpu, committed};
+ use super::*;
+
++#[test]
++#[ignore = "run alone with only libxess_fg.dll in the xess directory next to the executable, and no fetched pair"]
++fn xefg_without_xell_leaves_one_native_present_per_picture() {
++    let folder = std::env::current_exe().unwrap().with_file_name("xess");
++    assert!(folder.join("libxess_fg.dll").is_file());
++    assert!(!folder.join("libxell.dll").exists());
++    // Ordinary presentation does not need a frame-generation-capable adapter.
++    // SAFETY: plain creations, kept alive by the test until the window goes away.
++    let gpu = unsafe {
++        let mut device: Option<ID3D12Device> = None;
++        D3D12CreateDevice(None, windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0, &mut device).unwrap();
++        let device = device.unwrap();
++        let queue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }).unwrap();
++        Gpu { device, queue }
++    };
++    let textures = Arc::new(Textures::new(&gpu.device).unwrap());
++    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), hidden, |_| Vec::new()).unwrap();
++    let scene = 0x100usize;
++    let _picture = texture(&gpu, &textures, scene, [128, 72], 28, |_, _| 0xff123456);
++    let planes = [plane(&scene, 0)];
++    xess::install();
++    generate::ask_generator(Some(5));
++    // Start on the ordinary chain, request 2x, repeat, disable and retry.
++    for (shown, count) in [0, 1, 1, 0, 1].into_iter().enumerate() {
++        generate::ask(count);
++        if count != 0 {
++            let why = generate::wanted().unwrap_err();
++            assert!(why.contains("Intel's files are missing"), "{why}");
++        }
++        // SAFETY: the single plane and its texture stay live through show.
++        unsafe { screen.show(1, planes.as_ptr()) };
++        let state = lock(&screen.0);
++        assert!(state.whys.is_empty(), "{:?}", state.whys);
++        let chain = state.chain.as_ref().expect("ordinary swap chain");
++        assert!(!chain.through && chain.intel.is_none() && !streamline::live());
++        assert!(state.front.is_none() && !state.generated.on());
++        assert_eq!(state.generated.made(), 0);
++        assert_eq!(generate::to_a_frame(), 0);
++        assert_eq!(state.shown, shown as u64 + 1);
++        assert_eq!(chain.presents.get(), state.shown);
++    }
++    generate::ask(0);
++    generate::ask_generator(None);
++    let complaints = gpu.complaints();
++    assert!(complaints.is_empty(), "{}", complaints.join(" | "));
++}
++
+ /// Keeps what the window shows of every frame.
+ #[derive(Clone, Default)]
+ struct Every(Arc<Mutex<Vec<Shot>>>);
 From 5847a3e2fc3883e99cc658fc362fdc9f409baad2 Mon Sep 17 00:00:00 2001
 From: DKSuspect <339978665+DKSus17@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 21:30:31 +0100
