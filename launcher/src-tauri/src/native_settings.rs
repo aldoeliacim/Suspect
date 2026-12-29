@@ -470,12 +470,21 @@ mod tests {
     }
 
     #[test]
-    fn xess_is_an_upscaler_not_a_frame_generator() {
-        let upscaler = def("upscaler");
-        assert!(upscaler.values.contains(&"xess"));
-        assert!(!def("frame_generator").values.contains(&"xess"));
-        let file = with("[picture]\r\nupscaler = fsr\r\n", upscaler, "xess");
-        assert_eq!(said(&file, "upscaler"), "xess");
+    fn xess_sr_and_default_keep_generation_off_and_the_generator_unchanged() {
+        let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let home = Home { root: std::env::temp_dir().join(format!("suspect-sr-{}-{id}", std::process::id())) };
+        std::fs::create_dir(&home.root).unwrap();
+        std::fs::create_dir_all(ini(&home).parent().unwrap()).unwrap();
+        let pc = Pc::default();
+        write(&home, &pc, &[(def("frame_generation"), "off"), (def("frame_generator"), "fsr")], None).unwrap();
+        for choice in ["xess", ""] {
+            write(&home, &pc, &[(def("upscaler"), choice)], None).unwrap();
+            let seen = view(&home, &pc).unwrap();
+            for (key, value) in [("upscaler", choice), ("frame_generation", "off"), ("frame_generator", "fsr")] {
+                assert_eq!(seen.rows.iter().find(|r| r.id == key).unwrap().value, value, "{key}");
+            }
+        }
+        std::fs::remove_dir_all(home.root).unwrap();
     }
 
     #[test]

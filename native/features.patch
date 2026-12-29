@@ -202110,3 +202110,430 @@ index 0000000000000000000000000000000000000000..5248d3d58482f804416cc82b2ff7f2f3
 +    assert!(RETIRED.lock().unwrap().is_empty());
 +    assert!(gpu.complaints().is_empty());
 +}
+From 37b348a23c5585e2832f2d83762f1deaf3ba0f3a Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Tue, 29 Dec 2026 16:48:20 -0600
+Subject: [PATCH] Native: distinguish the active upscaler from the requested
+ XeSS setting
+
+Show the renderer choice without selecting it from F1. Keep the preference on fallback, annotate the active scaling control and avoid unrelated SDK offers. Cover missing XeSS with frame generation off and preserve automatic selection.
+
+Co-authored-by: Codex <codex@openai.com>
+---
+ apps/suspect/src/sdk_offer.rs                 | 20 +++++-
+ locales/cs.json                               |  4 +-
+ locales/de.json                               |  4 +-
+ locales/en.json                               |  4 +-
+ locales/es.json                               |  4 +-
+ locales/fr.json                               |  4 +-
+ locales/it.json                               |  4 +-
+ locales/pl.json                               |  4 +-
+ locales/pt-BR.json                            |  4 +-
+ locales/ru.json                               |  4 +-
+ locales/tr.json                               |  4 +-
+ locales/zh-CN.json                            |  4 +-
+ locales/zh-TW.json                            |  4 +-
+ .../crates/suspect-pc/src/panels/f1/look.rs   | 69 +++++++++++++++++--
+ .../crates/suspect-pc/src/panels/f1/tests.rs  |  2 +-
+ .../crates/suspect-pc/src/render/upscaler.rs  |  7 +-
+ .../suspect-pc/src/render/xess_tests.rs       | 18 +++++
+ 17 files changed, 132 insertions(+), 32 deletions(-)
+
+diff --git a/apps/suspect/src/sdk_offer.rs b/apps/suspect/src/sdk_offer.rs
+index 7943ef368848323e18475d75df554ab6c97ab28a..0e4d71be174a5bc0bb65e86cf730a2e8572a0c0a 100644
+--- a/apps/suspect/src/sdk_offer.rs
++++ b/apps/suspect/src/sdk_offer.rs
+@@ -47,7 +47,7 @@ enum Pick {
+     Off,
+     Dlss,
+     Fsr,
+-    /// DittoSR, MVFG: neither NVIDIA's nor AMD's files.
++    /// DittoSR, MVFG, XeSS: neither NVIDIA's nor AMD's files.
+     Other,
+ }
+
+@@ -57,7 +57,7 @@ fn upscaler_pick(value: Option<&str>) -> Pick {
+         Some("off" | "0") => Pick::Off,
+         Some("dlss" | "1") => Pick::Dlss,
+         Some("fsr" | "2") => Pick::Fsr,
+-        Some("dittosr" | "3") => Pick::Other,
++        Some("dittosr" | "3" | "xess") => Pick::Other,
+         _ => Pick::Default,
+     }
+ }
+@@ -486,6 +486,22 @@ pub(crate) fn at_start(exe: &Path) {
+ mod tests {
+     use super::*;
+
++    #[test]
++    fn xess_sr_with_generation_off_needs_neither_amd_nor_nvidia() {
++        let sr = upscaler_pick(Some(" XeSS "));
++        let off = generation_on(Some("off"));
++        assert!(!off);
++        for card in [None, Some(30), Some(40)] {
++            for generator in [Pick::Default, Pick::Fsr, Pick::Dlss] {
++                assert_eq!(plan(sr, off, generator, false, card), Plan::default());
++            }
++            let auto = plan(upscaler_pick(None), off, Pick::Default, false, card);
++            assert_eq!((auto.dlss, auto.fsr), (card.is_some(), card.is_none()));
++        }
++        let fg = plan(sr, true, Pick::Fsr, false, Some(40));
++        assert!(fg.fsr && fg.fsr_picked && !fg.dlss);
++    }
++
+     #[test]
+     fn with_no_console_under_wine_the_offer_asks_in_a_box() {
+         // A Steam shortcut under Proton: no console, so the console question cannot be asked.
+diff --git a/locales/cs.json b/locales/cs.json
+index c534b6314ac6c56c7318bf7d54c167d1086f21fa..bcaa90f5278aa24b9a9872592cca911f46a40a5a 100644
+--- a/locales/cs.json
++++ b/locales/cs.json
+@@ -421,9 +421,9 @@
+         "look.ram_trim.driver_cache": "Mezipaměť ovladače",
+         "look.ram_trim.soft": "Šetrné",
+         "look.ram_trim.whole": "Úplné",
+-        "look.res.needs_upscaler": "Používá se pouze při zapnutém DLSS nebo FSR. Jinak velikost určuje měřítko vykreslování.",
++        "look.res.needs_upscaler": "Používá se pouze při zapnutém DLSS, FSR nebo XeSS. Jinak velikost určuje měřítko vykreslování.",
+         "look.res.output": "Výstup: {0}. U každé možnosti je uvedeno výsledné rozlišení vykreslování.",
+-        "look.res.unused_upscaler": "Nepoužívá se. Rozlišení vykreslování určuje režim zapnutého DLSS nebo FSR.",
++        "look.res.unused_upscaler": "Nepoužívá se. Rozlišení vykreslování určuje režim zapnutého DLSS, FSR nebo XeSS.",
+         "look.reset.no": "Ne",
+         "look.reset.text": "Nastavení na této kartě se vrátí na výchozí hodnoty.",
+         "look.reset.title": "Obnovit výchozí nastavení?",
+diff --git a/locales/de.json b/locales/de.json
+index 3f810307e51c8a6f576ac55d32793128531bb9ce..350c637aa5111dad240e96ffcacd60b4eb9d509f 100644
+--- a/locales/de.json
++++ b/locales/de.json
+@@ -426,9 +426,9 @@
+         "look.ram_trim.driver_cache": "Treiber-Cache",
+         "look.ram_trim.soft": "Sanft",
+         "look.ram_trim.whole": "Ganz",
+-        "look.res.needs_upscaler": "Nur mit DLSS oder FSR aktiv; sonst bestimmt die Renderskalierung die Größe.",
++        "look.res.needs_upscaler": "Nur mit DLSS, FSR oder XeSS aktiv; sonst bestimmt die Renderskalierung die Größe.",
+         "look.res.output": "Ausgabe: {0}. Jeder Wert zeigt die sich ergebende Rendergröße.",
+-        "look.res.unused_upscaler": "Ohne Wirkung: DLSS oder FSR ist an und dessen Modus bestimmt die Rendergröße.",
++        "look.res.unused_upscaler": "Ohne Wirkung: DLSS, FSR oder XeSS ist an und dessen Modus bestimmt die Rendergröße.",
+         "look.reset.no": "Nein",
+         "look.reset.text": "Die Einstellungen dieses Reiters werden auf ihre Standardwerte zurückgesetzt.",
+         "look.reset.title": "Einstellungen auf Standard zurücksetzen?",
+diff --git a/locales/en.json b/locales/en.json
+index 8cebb7014d8ac62e29adf91cda0d4d980f7719b2..26544633cf4d2db004f7884262ddd44e9251d2f4 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -393,9 +393,9 @@
+         "look.ram_trim.driver_cache": "Driver cache",
+         "look.ram_trim.soft": "Soft",
+         "look.ram_trim.whole": "Whole",
+-        "look.res.needs_upscaler": "Only used with DLSS or FSR on; the render scale sets the size otherwise.",
++        "look.res.needs_upscaler": "Only used with DLSS, FSR or XeSS on; the render scale sets the size otherwise.",
+         "look.res.output": "Output: {0}. Each value shows the render size it gives.",
+-        "look.res.unused_upscaler": "Not used: DLSS or FSR is on and its mode sets the render size.",
++        "look.res.unused_upscaler": "Not used: DLSS, FSR or XeSS is on and its mode sets the render size.",
+         "look.reset.no": "No",
+         "look.reset.text": "The settings in this tab will be set back to their defaults.",
+         "look.reset.title": "Reset settings to default?",
+diff --git a/locales/es.json b/locales/es.json
+index 6656c77a5640a1d5ae593bdcc1b0e3ba9f75550e..4636b8c731fcefd99e1d37b9a2ad0e762e37380e 100644
+--- a/locales/es.json
++++ b/locales/es.json
+@@ -424,9 +424,9 @@
+         "look.ram_trim.driver_cache": "Caché del controlador",
+         "look.ram_trim.soft": "Suave",
+         "look.ram_trim.whole": "Total",
+-        "look.res.needs_upscaler": "Solo se usa con DLSS o FSR activo; si no, la escala de render fija el tamaño.",
++        "look.res.needs_upscaler": "Solo se usa con DLSS, FSR o XeSS activo; si no, la escala de render fija el tamaño.",
+         "look.res.output": "Salida: {0}. Cada valor muestra la resolución interna que da.",
+-        "look.res.unused_upscaler": "Sin efecto: DLSS o FSR está activo y su modo fija la resolución interna.",
++        "look.res.unused_upscaler": "Sin efecto: DLSS, FSR o XeSS está activo y su modo fija la resolución interna.",
+         "look.reset.no": "No",
+         "look.reset.text": "Se restablecerán los valores por defecto para los ajustes de esta pestaña.",
+         "look.reset.title": "¿Restablecer los ajustes por defecto?",
+diff --git a/locales/fr.json b/locales/fr.json
+index a4f4c6e8f713ffffa7e83fe32b0640d6721193a6..f0cd24bd92513e83ecd2d9fc9cbf8046fea48f3c 100644
+--- a/locales/fr.json
++++ b/locales/fr.json
+@@ -426,9 +426,9 @@
+         "look.ram_trim.driver_cache": "Cache du pilote",
+         "look.ram_trim.soft": "Doux",
+         "look.ram_trim.whole": "Total",
+-        "look.res.needs_upscaler": "Utilisé seulement avec DLSS ou FSR actif ; sinon l'échelle de rendu fixe la taille.",
++        "look.res.needs_upscaler": "Utilisé seulement avec DLSS, FSR ou XeSS actif ; sinon l'échelle de rendu fixe la taille.",
+         "look.res.output": "Sortie : {0}. Chaque valeur montre la taille de rendu obtenue.",
+-        "look.res.unused_upscaler": "Sans effet : DLSS ou FSR est actif et son mode fixe la taille de rendu.",
++        "look.res.unused_upscaler": "Sans effet : DLSS, FSR ou XeSS est actif et son mode fixe la taille de rendu.",
+         "look.reset.no": "Non",
+         "look.reset.text": "Les paramètres de cet onglet reprendront leurs valeurs par défaut.",
+         "look.reset.title": "Rétablir les paramètres par défaut ?",
+diff --git a/locales/it.json b/locales/it.json
+index 391f0203bb169976a55322aed5b883a895f0074a..0c05ffddcce2025dbad08cfa7c66abc26271e275 100644
+--- a/locales/it.json
++++ b/locales/it.json
+@@ -423,9 +423,9 @@
+         "look.ram_trim.driver_cache": "Cache del driver",
+         "look.ram_trim.soft": "Morbido",
+         "look.ram_trim.whole": "Totale",
+-        "look.res.needs_upscaler": "Usato solo con DLSS o FSR attivi; altrimenti la scala di rendering imposta la dimensione.",
++        "look.res.needs_upscaler": "Usato solo con DLSS, FSR o XeSS attivi; altrimenti la scala di rendering imposta la dimensione.",
+         "look.res.output": "Uscita: {0}. Ogni valore mostra la dimensione di rendering che ne risulta.",
+-        "look.res.unused_upscaler": "Non usato: DLSS o FSR è attivo e la sua modalità imposta la dimensione di rendering.",
++        "look.res.unused_upscaler": "Non usato: DLSS, FSR o XeSS è attivo e la sua modalità imposta la dimensione di rendering.",
+         "look.reset.no": "No",
+         "look.reset.text": "Le impostazioni di questa scheda verranno riportate ai valori predefiniti.",
+         "look.reset.title": "Riportare le impostazioni ai valori predefiniti?",
+diff --git a/locales/pl.json b/locales/pl.json
+index 3f3544ccda0b50e90370f96953d55448d00b1fd6..0ead10b7b3a394b584a12787a70b6f201422cdaf 100644
+--- a/locales/pl.json
++++ b/locales/pl.json
+@@ -422,9 +422,9 @@
+         "look.ram_trim.driver_cache": "Pamięć sterownika",
+         "look.ram_trim.soft": "Łagodne",
+         "look.ram_trim.whole": "Całość",
+-        "look.res.needs_upscaler": "Używane tylko z włączonym DLSS lub FSR; w przeciwnym razie rozmiar ustala skala renderowania.",
++        "look.res.needs_upscaler": "Używane tylko z włączonym DLSS, FSR lub XeSS; w przeciwnym razie rozmiar ustala skala renderowania.",
+         "look.res.output": "Wyjście: {0}. Każda wartość pokazuje wynikowy rozmiar renderowania.",
+-        "look.res.unused_upscaler": "Nieużywane: DLSS lub FSR jest włączony i to jego tryb ustala rozmiar renderowania.",
++        "look.res.unused_upscaler": "Nieużywane: DLSS, FSR lub XeSS jest włączony i to jego tryb ustala rozmiar renderowania.",
+         "look.reset.no": "Nie",
+         "look.reset.text": "Ustawienia tej karty wrócą do wartości domyślnych.",
+         "look.reset.title": "Przywrócić ustawienia domyślne?",
+diff --git a/locales/pt-BR.json b/locales/pt-BR.json
+index a03edc3df2b363b69a69b5883329b1849f05337f..1c83c2cad4267952626717467d4b592f2e4f38a1 100644
+--- a/locales/pt-BR.json
++++ b/locales/pt-BR.json
+@@ -422,9 +422,9 @@
+         "look.ram_trim.driver_cache": "Cache do driver",
+         "look.ram_trim.soft": "Suave",
+         "look.ram_trim.whole": "Total",
+-        "look.res.needs_upscaler": "Usado só com DLSS ou FSR ativado; caso contrário, a escala de renderização define o tamanho.",
++        "look.res.needs_upscaler": "Usado só com DLSS, FSR ou XeSS ativado; caso contrário, a escala de renderização define o tamanho.",
+         "look.res.output": "Saída: {0}. Cada valor mostra o tamanho de renderização resultante.",
+-        "look.res.unused_upscaler": "Sem efeito: DLSS ou FSR está ativado e o modo dele define o tamanho de renderização.",
++        "look.res.unused_upscaler": "Sem efeito: DLSS, FSR ou XeSS está ativado e o modo dele define o tamanho de renderização.",
+         "look.reset.no": "Não",
+         "look.reset.text": "As configurações desta aba voltarão aos valores padrão.",
+         "look.reset.title": "Restaurar as configurações padrão?",
+diff --git a/locales/ru.json b/locales/ru.json
+index fcae78369c3c4d6eb80490aaa84650be0480d1d7..ced23a569acd788c6d1d205363fc19ec76c5df3c 100644
+--- a/locales/ru.json
++++ b/locales/ru.json
+@@ -419,9 +419,9 @@
+     "look.ram_trim.driver_cache": "Кэш драйвера",
+     "look.ram_trim.soft": "Мягко",
+     "look.ram_trim.whole": "Целиком",
+-    "look.res.needs_upscaler": "Используется только при включённом DLSS или FSR; иначе размер задаёт масштаб рендера.",
++    "look.res.needs_upscaler": "Используется только при включённом DLSS, FSR или XeSS; иначе размер задаёт масштаб рендера.",
+     "look.res.output": "Вывод: {0}. Рядом указан фактический размер рендера.",
+-    "look.res.unused_upscaler": "Не используется: включён DLSS или FSR, размер рендера задаётся его режимом.",
++    "look.res.unused_upscaler": "Не используется: включён DLSS, FSR или XeSS, размер рендера задаётся его режимом.",
+     "look.reset.no": "Нет",
+     "look.reset.text": "Все настройки на этой вкладке будут сброшены к значениям по умолчанию.",
+     "look.reset.title": "Сбросить настройки по умолчанию?",
+diff --git a/locales/tr.json b/locales/tr.json
+index 26df3ce887c2c52d316bae701851cf949a9a9ef3..e863a9d5ee612d7da1e800c510549bd1f267d009 100644
+--- a/locales/tr.json
++++ b/locales/tr.json
+@@ -423,9 +423,9 @@
+         "look.ram_trim.driver_cache": "Sürücü önbelleği",
+         "look.ram_trim.soft": "Yumuşak",
+         "look.ram_trim.whole": "Tümü",
+-        "look.res.needs_upscaler": "Yalnızca DLSS veya FSR açıkken kullanılır; aksi halde boyutu işleme ölçeği belirler.",
++        "look.res.needs_upscaler": "Yalnızca DLSS, FSR veya XeSS açıkken kullanılır; aksi halde boyutu işleme ölçeği belirler.",
+         "look.res.output": "Çıkış: {0}. Her değer verdiği işleme boyutunu gösterir.",
+-        "look.res.unused_upscaler": "Etkisiz: DLSS veya FSR açık ve boyutu onun modu belirler.",
++        "look.res.unused_upscaler": "Etkisiz: DLSS, FSR veya XeSS açık ve boyutu onun modu belirler.",
+         "look.reset.no": "Hayır",
+         "look.reset.text": "Bu sekmedeki ayarlar varsayılan değerlerine döner.",
+         "look.reset.title": "Ayarlar varsayılana döndürülsün mü?",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index ff65dd4d9f8c6de3bb24a1b78ea33cc65fd09756..d624d9b0f93b114657ffba2578bda8c57e0fd7e0 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -426,9 +426,9 @@
+         "look.ram_trim.driver_cache": "驱动缓存",
+         "look.ram_trim.soft": "轻度",
+         "look.ram_trim.whole": "全部",
+-        "look.res.needs_upscaler": "仅在开启 DLSS 或 FSR 时使用；否则由渲染比例决定。",
++        "look.res.needs_upscaler": "仅在开启 DLSS、FSR 或 XeSS 时使用；否则由渲染比例决定。",
+         "look.res.output": "输出：{0}。每个值显示对应的渲染分辨率。",
+-        "look.res.unused_upscaler": "无效：DLSS 或 FSR 已开启，渲染分辨率由其模式决定。",
++        "look.res.unused_upscaler": "无效：DLSS、FSR 或 XeSS 已开启，渲染分辨率由其模式决定。",
+         "look.reset.no": "否",
+         "look.reset.text": "此标签页中的设置将恢复为默认值。",
+         "look.reset.title": "将设置恢复为默认值？",
+diff --git a/locales/zh-TW.json b/locales/zh-TW.json
+index c7681ce6c15e2d35193c9ed9003583335f1a766c..ce08186d49d29acb374e5bd3127f44074c0e8b3b 100644
+--- a/locales/zh-TW.json
++++ b/locales/zh-TW.json
+@@ -425,9 +425,9 @@
+         "look.ram_trim.driver_cache": "驅動程式快取",
+         "look.ram_trim.soft": "輕度",
+         "look.ram_trim.whole": "全部",
+-        "look.res.needs_upscaler": "僅在開啟 DLSS 或 FSR 時使用；否則由渲染比例決定。",
++        "look.res.needs_upscaler": "僅在開啟 DLSS、FSR 或 XeSS 時使用；否則由渲染比例決定。",
+         "look.res.output": "輸出：{0}。每個值顯示對應的渲染解析度。",
+-        "look.res.unused_upscaler": "無效：DLSS 或 FSR 已開啟，渲染解析度由其模式決定。",
++        "look.res.unused_upscaler": "無效：DLSS、FSR 或 XeSS 已開啟，渲染解析度由其模式決定。",
+         "look.reset.no": "否",
+         "look.reset.text": "此分頁中的設定將恢復為預設值。",
+         "look.reset.title": "將設定恢復為預設值？",
+diff --git a/native/crates/suspect-pc/src/panels/f1/look.rs b/native/crates/suspect-pc/src/panels/f1/look.rs
+index c921bb0885880e5c9b7446733efb5be3538e9c2f..b83510238c1ef1f5d4d62e979fdf9376b3a1b954 100644
+--- a/native/crates/suspect-pc/src/panels/f1/look.rs
++++ b/native/crates/suspect-pc/src/panels/f1/look.rs
+@@ -3643,7 +3643,14 @@ fn view(s: &State) -> View {
+             options.extend((0..opt.def.choices.len()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), opt.wanted == Some(i))));
+             let mut notes = Vec::new();
+             if opt.def.key == "upscaler" {
+-                notes.push(format!("\t{}", say("Select DLSS and use the DLSS 5 tab for optional neural rendering.")));
++                use crate::render::upscaler::{Who, current};
++                if let Some(who) = current() {
++                    let name = if who == Who::Own { t("perf.upscaler.own") } else { who.name() };
++                    notes.push(super::i18n::format("menu.status.this_run", &[&name]));
++                }
++                if opt.wanted.is_none() || value_of(opt) == Some(1.0) {
++                    notes.push(format!("\t{}", say("Select DLSS and use the DLSS 5 tab for optional neural rendering.")));
++                }
+             }
+             if matches!(opt.def.key, "scaling_mode" | "upscaler_mode") {
+                 let (w, h) = output_size(s);
+@@ -4020,7 +4027,58 @@ fn output_size(s: &State) -> (u32, u32) {
+     }
+ }
+
+-/// Whether DLSS or FSR upscales (the default is the layer's DLSS or FSR).
++#[test]
++#[ignore = "run alone without libxess.dll: the loader, settings and F1 are process-wide"]
++fn missing_xess_shows_the_game_scaler_with_generation_off() {
++    use crate::render::{figures, upscaler};
++
++    let exe = std::env::current_exe().unwrap();
++    assert!(!exe.with_file_name("libxess.dll").try_exists().unwrap());
++    let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
++    let dir = std::env::temp_dir().join(format!("xess-menu-{}-{id}", std::process::id()));
++    std::fs::create_dir(&dir).unwrap();
++    let file = dir.join("settings.ini");
++    let ini = "[picture]\nupscaler = xess\nframe_generation = off\n";
++    std::fs::write(&file, ini).unwrap();
++    std::fs::write(dir.join("menu_style.ini"), "language = en\n").unwrap();
++    crate::settings::load(file.clone());
++    super::load(file.clone());
++    super::input_with_state(super::TOGGLE, 0, &[]);
++    super::input_with_state(0, 0, &[]);
++    let mut state = super::state();
++    let s = state.as_mut().unwrap();
++    let index = s.opts.iter().position(|o| o.def.key == "upscaler").unwrap();
++    assert_eq!(value_of(&s.opts[index]), Some(3.0));
++    assert_eq!(value_of(opt_of(s, "frame_generation").unwrap()), Some(0.0));
++    let pages = tabs(s);
++    let (tab, row) = pages.iter().enumerate().find_map(|(t, page)| {
++        rows(page).iter().position(|&item| item == Item::Opt(index)).map(|r| (t, r))
++    }).unwrap();
++    s.menu.look.row.resize(pages.len(), 0);
++    s.menu.look.tab = tab;
++    s.menu.look.row[tab] = row;
++    s.menu.look.bar = None;
++    let status = "This run: Title's own.";
++    assert!(!view(s).notes.iter().any(|n| n.contains(status)));
++    assert_eq!(upscaler::who(), upscaler::Who::Own);
++    assert!(!figures::in_effect().generation);
++    let shown = view(s);
++    assert!(shown.notes.iter().any(|n| n.contains(status)), "{:?}", shown.notes);
++    assert!(unused(s, opt_of(s, "upscaler_mode").unwrap()));
++    assert!(!unused(s, opt_of(s, "scaling_mode").unwrap()));
++    assert!(shown.options.iter().any(|(name, picked)| *picked && name.eq_ignore_ascii_case("xess")));
++    drop(state);
++    if let Some(to) = std::env::var_os("SUSPECT_NATIVE_TEST_MENU_SHOTS") {
++        let path = std::path::PathBuf::from(to);
++        std::fs::create_dir_all(&path).unwrap();
++        super::tests::shot(&path, "xess-fallback", [1920, 1080], false);
++    }
++    assert_eq!(std::fs::read_to_string(&file).unwrap(), ini);
++    // Opening the menu also creates the GraphicsProfiles subtree in this private directory.
++    std::fs::remove_dir_all(dir).unwrap();
++}
++
++/// Configured preference for the tuning tools, independent of any fallback this run.
+ fn upscaler_on(s: &State) -> bool {
+     opt_of(s, "upscaler").and_then(value_of).is_none_or(|v| v != 0.0)
+ }
+@@ -4041,8 +4099,11 @@ pub(super) fn simple(key: &str, chosen: bool) -> bool {
+ /// Whether the option does nothing as the others stand.
+ fn unused(s: &State, opt: &super::Opt) -> bool {
+     match opt.def.key {
+-        "scaling_mode" => upscaler_on(s),
+-        "upscaler_mode" => !upscaler_on(s),
++        "scaling_mode" | "upscaler_mode" => {
++            use crate::render::upscaler::{Who, current};
++            let external = current().map_or_else(|| upscaler_on(s), |who| who != Who::Own);
++            if opt.def.key == "scaling_mode" { external } else { !external }
++        }
+         _ => false,
+     }
+ }
+diff --git a/native/crates/suspect-pc/src/panels/f1/tests.rs b/native/crates/suspect-pc/src/panels/f1/tests.rs
+index 67c8eed32c879db245a7f514ce8beaab252a4e43..0728e3e43942f8c179bd12442656adcdf5bd2e0c 100644
+--- a/native/crates/suspect-pc/src/panels/f1/tests.rs
++++ b/native/crates/suspect-pc/src/panels/f1/tests.rs
+@@ -39,7 +39,7 @@ fn png(path: &Path, output: [u32; 2], pane: &crate::panels::Pane) {
+
+ /// The menu as it stands, painted for `output`, as `name`.png in `to`: the part of the output it is on and a little around it, over
+ /// squares of two greys that stand for the game (what lets it through is seen). `through`: all that lets it through in one loud colour.
+-fn shot(to: &Path, name: &str, output: [u32; 2], through: bool) {
++pub(super) fn shot(to: &Path, name: &str, output: [u32; 2], through: bool) {
+     look::show(state().as_ref().unwrap());
+     let pane = overlay::painted((output[0], output[1])).expect("the menu can be painted");
+     let (x0, y0) = (pane.at[0].saturating_sub(24), pane.at[1].saturating_sub(24));
+diff --git a/native/crates/suspect-pc/src/render/upscaler.rs b/native/crates/suspect-pc/src/render/upscaler.rs
+index 881534e7bb122ca48926736c416a7abdb299d8ce..a724a84d1092c133c84d956dcae339e420055ff1 100644
+--- a/native/crates/suspect-pc/src/render/upscaler.rs
++++ b/native/crates/suspect-pc/src/render/upscaler.rs
+@@ -33,7 +33,7 @@ impl Who {
+         }
+     }
+
+-    fn name(self) -> &'static str {
++    pub(crate) fn name(self) -> &'static str {
+         match self {
+             Who::Own => "the engine's own",
+             Who::Dlss => "DLSS",
+@@ -138,6 +138,11 @@ pub(crate) fn drawn_part() -> f32 {
+     (*held(&TAKEN)).map_or(1.0, |taken| f32::from_bits(taken.part))
+ }
+
++/// Read the engine's last choice without committing its first choice from the UI thread.
++pub(crate) fn current() -> Option<Who> {
++    (*held(&TAKEN)).map(|choice| choice.who)
++}
++
+ /// Who does it now.
+ pub(crate) fn who() -> Who {
+     taken().who
+diff --git a/native/crates/suspect-pc/src/render/xess_tests.rs b/native/crates/suspect-pc/src/render/xess_tests.rs
+index 5248d3d58482f804416cc82b2ff7f2f393782053..8748d903372fdb44c15578a10f2933eb2cb87a83 100644
+--- a/native/crates/suspect-pc/src/render/xess_tests.rs
++++ b/native/crates/suspect-pc/src/render/xess_tests.rs
+@@ -35,6 +35,24 @@ fn missing_runtime_is_not_loaded() {
+     assert!(load(&exe.join("libxess.dll")).is_err());
+ }
+
++#[test]
++#[ignore = "run separately on D3D12 without libxess.dll beside the executable"]
++fn missing_xess_runtime_leaves_the_api_unloaded() {
++    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
++    use windows::Win32::Graphics::Direct3D12::D3D12CreateDevice;
++
++    let exe = std::env::current_exe().unwrap();
++    assert!(!exe.with_file_name("libxess.dll").try_exists().unwrap());
++    // The missing-library path precedes capability checks and works on software D3D12 too.
++    let mut device: Option<ID3D12Device> = None;
++    // SAFETY: standard device creation with an initialized out parameter.
++    unsafe { D3D12CreateDevice(None, D3D_FEATURE_LEVEL_11_0, &mut device) }.unwrap();
++    install();
++    assert!(!present());
++    assert!(!available(&device.unwrap()));
++    assert!(API.get().is_none());
++}
++
+ #[test]
+ fn sdk_errors_are_not_success() {
+     assert!(check("create", -1).is_err());

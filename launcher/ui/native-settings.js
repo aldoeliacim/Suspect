@@ -19,13 +19,14 @@ const nativeOption = (key) => [nativeWords().labels[key] || key].flat();
 function nativeWord(key, word) {
   const w = nativeWords().words;
   if (key === 'resolution') return word.replace('x', ' × ');
+  if (key === 'upscaler' && word === 'xess') return 'Intel XeSS SR (libxess.dll)';
   if (key === 'tearing') return w[word === '1' ? 'on' : 'off'];
   if (key === 'perf_overlay') return { 0: w.off, mini: w.small, 1: w['medium panel'] }[word] || word;
   if (key === 'aniso') return word === '0' ? w.off : `${word}x`;
   if (key === 'taa') return [w.off, w.low, w.high][word] || word;
   if (key === 'card_budget' || key === 'stream_budget') return `${word} MB`;
   if (key.startsWith('hdr_') && /^\d+$/.test(word)) return `${word} nits`;
-  return w[word] || { dlss: 'NVIDIA DLSS', fsr: 'AMD FSR', xess: 'Intel XeSS SR (libxess.dll)', rcas: 'AMD RCAS', cas: 'AMD CAS', nis: 'NVIDIA NIS', j: 'J', k: 'K', l: 'L', m: 'M', d: 'D', e: 'E' }[word] || word;
+  return w[word] || { dlss: 'NVIDIA DLSS', fsr: 'AMD FSR', rcas: 'AMD RCAS', cas: 'AMD CAS', nis: 'NVIDIA NIS', j: 'J', k: 'K', l: 'L', m: 'M', d: 'D', e: 'E' }[word] || word;
 }
 
 async function nativeDo(command, args) {

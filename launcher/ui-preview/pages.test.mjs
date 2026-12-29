@@ -60,26 +60,36 @@ const drawn = (main) => main.querySelectorAll('[data-option]').map((el) => el.ge
   }
 }
 
-// Native offers XeSS only for upscaling, and writes its file word, not the display label.
+// Keep the upscaler preference separate from both frame generation settings.
 {
   const w = await open('?later&engines=native');
   w.use('en');
   await w.go('nvidia');
   const row = (key) => w.main.querySelectorAll('[data-option]').find((el) => el.getAttribute('data-option') === key);
-  const sr = row('upscaler');
-  assert.ok(sr.textContent.includes('Intel XeSS SR'));
-  assert.ok(!row('frame_generator').textContent.includes('XeSS'));
-  const list = sr.querySelector('select');
-  if (list) {
-    list.value = 'xess';
-    await list.fire('change');
-  } else {
-    await sr.querySelectorAll('button').find((b) => b.textContent.includes('XeSS')).fire('click');
+  assert.ok(row('upscaler').textContent.includes('Intel XeSS SR'));
+  assert.ok(!row('frame_generator').textContent.includes('XeSS SR'));
+  const choices = [['frame_generation', 'off'], ['frame_generator', 'fsr'], ['upscaler', 'xess'], ['upscaler', '']];
+  const expected = new Map();
+  for (const [key, value] of choices) {
+    const control = row(key);
+    const list = control.querySelector('select');
+    if (list) {
+      assert.ok(list.querySelectorAll('option').some((o) => o.value === value), `${key}: ${value}`);
+      list.value = value;
+      await list.fire('change');
+    } else {
+      const label = w.window.nativeWord(key, value);
+      await control.querySelectorAll('button').find((b) => value ? b.textContent === label : b.classList.contains('def')).fire('click');
+    }
+    expected.set(key, value);
+    const { rows } = await w.core.invoke('native_options');
+    for (const [id, want] of expected) assert.equal(rows.find((r) => r.id === id).value, want, id);
   }
   const sent = w.calls.filter(([name]) => name === 'native_options_change');
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0][1].changes[0].key, 'upscaler');
-  assert.equal(sent[0][1].changes[0].value, 'xess');
+  assert.deepEqual(Array.from(sent, ([, { changes }]) => {
+    assert.equal(changes.length, 1);
+    return [changes[0].key, changes[0].value];
+  }), choices);
 }
 
 const later = await open('?later&bad&updates');
