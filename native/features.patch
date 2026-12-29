@@ -202519,3 +202519,476 @@ index 0000000..ac12f1a
 +        }
 +    }
 +}
+From 9ae3649af90094a8e9a74e9cba265517148f32c6 Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Tue, 29 Dec 2026 15:56:15 -0600
+Subject: [PATCH] Native: keep XeLL IDs consecutive across unticked presents
+
+Number successful sleeps per context. Match later markers and presentation to the full Native token, so repeated presents cannot skip a XeLL ID. Count pairs only on SDK confirmation.
+
+Respect an explicit XeSS generator in the SDK chooser. Exercise mixed FSR and XeSS settings, missing XeLL with a single presenter, and recovery from gaps after warm-up.
+
+Co-authored-by: Codex <codex@openai.com>
+---
+ apps/suspect/src/sdk_offer.rs                 |  17 +-
+ .../suspect-pc/src/render/generate_tests.rs   |   5 +-
+ native/crates/suspect-pc/src/render/reflex.rs |  10 +-
+ .../suspect-pc/src/render/screen_tests.rs     |  63 +++++-
+ native/crates/suspect-pc/src/render/xefg.rs   | 185 ++++++++++++++----
+ 5 files changed, 234 insertions(+), 46 deletions(-)
+
+diff --git a/apps/suspect/src/sdk_offer.rs b/apps/suspect/src/sdk_offer.rs
+index 7943ef368848323e18475d75df554ab6c97ab28a..7648c7ba3f0cab31eeedde9c86fb3a97df0a982d 100644
+--- a/apps/suspect/src/sdk_offer.rs
++++ b/apps/suspect/src/sdk_offer.rs
+@@ -47,7 +47,7 @@ enum Pick {
+     Off,
+     Dlss,
+     Fsr,
+-    /// DittoSR, MVFG: neither NVIDIA's nor AMD's files.
++    /// DittoSR, MVFG, XeSS-FG: neither NVIDIA's nor AMD's files.
+     Other,
+ }
+
+@@ -67,7 +67,7 @@ fn generator_pick(value: Option<&str>) -> Pick {
+     match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+         Some("dlss" | "1") => Pick::Dlss,
+         Some("fsr" | "2") => Pick::Fsr,
+-        Some("mvfg" | "3" | "ditto" | "4") => Pick::Other,
++        Some("mvfg" | "3" | "ditto" | "4" | "xess") => Pick::Other,
+         _ => Pick::Default,
+     }
+ }
+@@ -550,6 +550,19 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn xess_generation_keeps_only_the_upscalers_sdk_offer() {
++        let generator = generator_pick(Some("xess"));
++        let on = generation_on(Some("2x"));
++        assert!(on);
++        for card in [None, Some(30), Some(40)] {
++            let p = plan(upscaler_pick(Some("fsr")), on, generator, false, card);
++            assert!(p.fsr && p.fsr_picked && !p.dlss && !p.dlssg && !p.streamline, "{card:?}: {p:?}");
++        }
++        let p = plan(upscaler_pick(Some("dlss")), on, generator, false, Some(30));
++        assert!(p.dlss && p.dlss_picked && !p.dlssg && !p.fsr);
++    }
++
+     #[test]
+     fn an_rtx_card_wants_nvidias_files_by_default_and_frame_generations_from_rtx_40() {
+         let p = plan(Pick::Default, false, Pick::Default, false, Some(50));
+diff --git a/native/crates/suspect-pc/src/render/generate_tests.rs b/native/crates/suspect-pc/src/render/generate_tests.rs
+index 3cf8bd5fd23edbf02306fcbb36973847d6edd210..0b92279c61fe349ef2fec7bd38846124820234d8 100644
+--- a/native/crates/suspect-pc/src/render/generate_tests.rs
++++ b/native/crates/suspect-pc/src/render/generate_tests.rs
+@@ -105,8 +105,11 @@ fn xess_takes_the_window_only_when_named_and_reports_its_own_missing_files() {
+     let named = chosen(3, [true, true]);
+     assert_eq!(named.to_string(), "XeSS");
+     let result = allowed(1, named, 3, &[Ok(1), Ok(1)]);
+-    if !std::env::current_exe().unwrap().with_file_name("libxess_fg.dll").is_file() {
++    let exe = std::env::current_exe().unwrap();
++    if !exe.with_file_name("libxess_fg.dll").is_file() {
+         assert!(result.unwrap_err().contains("libxess_fg.dll"));
++    } else if !exe.with_file_name("libxell.dll").is_file() {
++        assert!(result.unwrap_err().contains("libxell.dll"));
+     } else {
+         assert_eq!(result, allowed(MOST, named, 3, &[Err("not DLSS".into()), Err("not FSR".into())]));
+     }
+diff --git a/native/crates/suspect-pc/src/render/reflex.rs b/native/crates/suspect-pc/src/render/reflex.rs
+index 775923fe84a17be1d4dd0cceb9254921a4e80255..72173ae7f0efa3332e7229cb090057799e251702 100644
+--- a/native/crates/suspect-pc/src/render/reflex.rs
++++ b/native/crates/suspect-pc/src/render/reflex.rs
+@@ -425,8 +425,8 @@ pub(super) fn submit_begin() {
+ }
+
+ /// A present without a corresponding simulation tick cannot be tagged for XeLL.
+-pub(super) fn ticked_submission() -> Option<u32> {
+-    submitting().current.and_then(|(id, ticked)| ticked.then_some(id as u32))
++pub(super) fn ticked_submission() -> Option<u64> {
++    submitting().current.and_then(|(id, ticked)| ticked.then_some(id))
+ }
+
+ #[cfg(test)]
+@@ -458,6 +458,12 @@ pub(super) fn present_end(frame: u64) {
+ /// What was counted since the last line; none while the mode is off.
+ pub(super) fn line() -> Option<String> {
+     let [sleeps, slept, longest, ticked, own, refused] = COUNTS.each_ref().map(|c| c.swap(0, Relaxed));
++    if super::xefg::live() {
++        return Some(format!(
++            "XeLL: {sleeps} sleeps, {ticked} ticked presents, {own} unticked; {refused} calls refused; {}",
++            super::xefg::counts()
++        ));
++    }
+     ACTIVE.load(Relaxed).then(|| {
+         let each = slept as f64 / 1000.0 / sleeps.max(1) as f64;
+         format!(
+diff --git a/native/crates/suspect-pc/src/render/screen_tests.rs b/native/crates/suspect-pc/src/render/screen_tests.rs
+index 9a4c90eb5d5814e8a5494d20e23190369e0cb1fc..678a998429a6c11362ae265792cff32d8efc09b1 100644
+--- a/native/crates/suspect-pc/src/render/screen_tests.rs
++++ b/native/crates/suspect-pc/src/render/screen_tests.rs
+@@ -584,6 +584,52 @@ fn an_interface_for_an_ordinary_screen_is_brought_to_a_bright_one() {
+     assert!(said.is_empty(), "{}", said.join(" | "));
+ }
+
++#[test]
++#[ignore = "run alone with libxess_fg.dll but no libxell.dll beside the test executable"]
++fn xefg_without_xell_leaves_one_native_present_per_picture() {
++    let exe = std::env::current_exe().unwrap();
++    assert!(exe.with_file_name("libxess_fg.dll").is_file());
++    assert!(!exe.with_file_name("libxell.dll").exists());
++    // Ordinary presentation does not need a frame-generation-capable adapter.
++    // SAFETY: plain creations, kept alive by the test until the window goes away.
++    let gpu = unsafe {
++        let mut device: Option<ID3D12Device> = None;
++        D3D12CreateDevice(None, windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0, &mut device).unwrap();
++        let device = device.unwrap();
++        let queue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }).unwrap();
++        Gpu { device, queue }
++    };
++    let textures = Arc::new(Textures::new(&gpu.device).unwrap());
++    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), hidden, |_| Vec::new()).unwrap();
++    let scene = 0x100usize;
++    let _picture = texture(&gpu, &textures, scene, [128, 72], 28, |_, _| 0xff123456);
++    let planes = [plane(&scene, 0)];
++    generate::ask_generator(Some(3));
++    // Start on the ordinary chain, request 2x, repeat, disable and retry.
++    for (shown, count) in [0, 1, 1, 0, 1].into_iter().enumerate() {
++        generate::ask(count);
++        if count != 0 {
++            let why = generate::wanted().unwrap_err();
++            assert!(why.contains("libxell.dll"), "{why}");
++        }
++        // SAFETY: the single plane and its texture stay live through show.
++        unsafe { screen.show(1, planes.as_ptr()) };
++        let state = lock(&screen.0);
++        assert!(state.whys.is_empty(), "{:?}", state.whys);
++        let chain = state.chain.as_ref().expect("ordinary swap chain");
++        assert!(!chain.through && chain.intel.is_none() && !xefg::live() && !streamline::live());
++        assert!(state.front.is_none() && !state.generated.on());
++        assert_eq!(state.generated.made(), 0);
++        assert_eq!(generate::to_a_frame(), 0);
++        assert_eq!(state.shown, shown as u64 + 1);
++        assert_eq!(chain.presents.get(), state.shown);
++    }
++    generate::ask(0);
++    generate::ask_generator(None);
++    let complaints = gpu.complaints();
++    assert!(complaints.is_empty(), "{}", complaints.join(" | "));
++}
++
+ #[test]
+ #[ignore = "run alone with Intel's libxell.dll and libxess_fg.dll and a supported D3D12 card"]
+ fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
+@@ -601,8 +647,17 @@ fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
+     fill(&gpu, &depth.resource, SIZE, 40, |_, _| 0.5f32.to_bits());
+     let vectors = texture(&gpu, &textures, 0x400, SIZE, 34, |_, _| 0);
+     let planes = [plane(&scene, 0), plane(&over, 0)];
+-    let mut pairs = [0, 0];
+-    for n in 0..18u64 {
++    let mut pairs = [0; 3];
++    for n in 0..54u64 {
++        if n == 1 || n == 36 {
++            // The menu can present without a simulation tick, even between two real ticks.
++            for _ in 0..3 {
++                reflex::submit_begin();
++                assert!(reflex::ticked_submission().is_none());
++                unsafe { screen.show(2, planes.as_ptr()) };
++                assert!(!xefg::generated());
++            }
++        }
+         if n != 0 { reflex::test_submission(); }
+         if n != 9 {
+             fill(&gpu, &picture.resource, SIZE, 28, |x, y| if (x + n as u32 * 6) % 200 < 64 && y > 100 { 0xff00ff00 } else { 0xff101010 });
+@@ -617,7 +672,7 @@ fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
+         assert_eq!(generate::wanted(), Ok(1));
+         assert!(xefg::live(), "{}", screen.line());
+         assert_eq!(generate::to_a_frame(), u32::from(xefg::generated()), "count only confirmed pairs");
+-        if n == 9 { assert!(!xefg::generated()); } else { pairs[usize::from(n > 9)] += u32::from(xefg::generated()); }
++        if n == 9 { assert!(!xefg::generated()); } else { pairs[usize::from(n > 9) + usize::from(n >= 36)] += u32::from(xefg::generated()); }
+         std::thread::sleep(std::time::Duration::from_millis(20));
+     }
+     generate::ask(0);
+@@ -627,7 +682,7 @@ fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
+     assert!(state.front.is_none() && state.chain.as_ref().is_some_and(|c|c.intel.is_none()) && !xefg::live());
+     let complaints = gpu.complaints();
+     assert!(complaints.is_empty(), "{}", complaints.join(" | "));
+-    assert!(pairs.into_iter().all(|n| n > 0), "confirmed pairs before/after the gap: {pairs:?}");
++    assert!(pairs.into_iter().all(|n| n > 0), "confirmed pairs around missing input and unticked presents: {pairs:?}");
+ }
+
+ /// The driver's own library makes pictures between ours and the window shows them all, in turn. Only with `HUSTLER_DLSSG=1` (the library stays for the
+diff --git a/native/crates/suspect-pc/src/render/xefg.rs b/native/crates/suspect-pc/src/render/xefg.rs
+index ac12f1a0b1280af8b510feb0dc8267f6d760c547..07d040fa230597381afff2ca308978f1c9d53a89 100644
+--- a/native/crates/suspect-pc/src/render/xefg.rs
++++ b/native/crates/suspect-pc/src/render/xefg.rs
+@@ -7,8 +7,8 @@ use std::ffi::c_void;
+ use std::os::windows::ffi::OsStrExt;
+ use std::ptr::{null, null_mut};
+ use std::sync::atomic::{
+-    AtomicBool,
+-    Ordering::{Acquire, Release},
++    AtomicBool, AtomicU64,
++    Ordering::{Acquire, Relaxed, Release},
+ };
+ use std::sync::{Mutex, OnceLock};
+ use windows::Win32::Foundation::HWND;
+@@ -222,51 +222,92 @@ fn check(call: &str, code: i32) -> Result<(), String> {
+
+ // Only markers cross threads. Unpublish under the same lock before destroying either context.
+ static LIVE: AtomicBool = AtomicBool::new(false);
++// Native also numbers menu, repeated and other unticked presents. XeLL checks
++// consecutive sleep IDs once warmed up. Keep the full Native token for matching
++// across threads; use the same dense ID for all six markers, tags and Present.
++struct TickIds {
++    last: u32,
++    pending: [Option<(u64, u32)>; 64],
++}
++
++impl TickIds {
++    fn new() -> Self {
++        Self {
++            last: 0,
++            pending: [None; 64],
++        }
++    }
++
++    fn next(&self) -> u32 {
++        self.last.wrapping_add(1)
++    }
++
++    fn slept(&mut self, frame: u64, id: u32) {
++        self.last = id;
++        self.pending[id as usize % self.pending.len()] = Some((frame, id));
++    }
++
++    fn lookup(&self, frame: u64) -> Option<u32> {
++        self.pending
++            .iter()
++            .flatten()
++            .find_map(|&(native, id)| (native == frame).then_some(id))
++    }
++
++    fn finish(&mut self, id: u32) {
++        let index = id as usize % self.pending.len();
++        let slot = &mut self.pending[index];
++        if slot.is_some_and(|(_, current)| current == id) {
++            *slot = None;
++        }
++    }
++}
++
+ struct Latency {
+     api: &'static Api,
+     handle: usize,
+-    // Activation can bisect a frame. Never send markers for an old context or for an
+-    // unticked presentation; XeLL requires sleep first for this exact ID.
+-    slept: [u32; 64],
++    ids: TickIds,
+ }
+ static LATENCY: Mutex<Option<Latency>> = Mutex::new(None);
+-fn slept(id: u32) -> bool {
+-    id != 0
+-        && LATENCY
+-            .lock()
+-            .unwrap_or_else(|e| e.into_inner())
+-            .as_ref()
+-            .is_some_and(|l| l.slept[id as usize % 64] == id)
+-}
++
+ pub(super) fn live() -> bool {
+     LIVE.load(Acquire)
+ }
+
+-pub(super) fn marker(id: u64, kind: Option<u32>) -> i32 {
++pub(super) fn marker(frame: u64, kind: Option<u32>) -> i32 {
+     let mut held = LATENCY.lock().unwrap_or_else(|e| e.into_inner());
+     let Some(latency) = held.as_mut() else {
+         return 0;
+     };
+-    let (api, ll) = (latency.api, latency.handle);
+-    let slot = &mut latency.slept[id as usize % 64];
+-    if id as u32 == 0 || kind.is_some() && *slot != id as u32 {
++    if frame == 0 || FAILURE.get().is_some() {
+         return 0;
+     }
+-    // SAFETY: held prevents teardown. Native's six tick, submit and present markers have XeLL's numbering.
+-    let code = unsafe {
+-        match kind {
+-            Some(k) => (api.xell_marker)(ll as Handle, id as u32, k),
+-            None => (api.xell_sleep)(ll as Handle, id as u32),
++    let (api, ll) = (latency.api, latency.handle as Handle);
++    let ids = &mut latency.ids;
++    if let Some(k) = kind {
++        // Activation may bisect a frame. Ignore old, unticked or retired tokens.
++        let Some(id) = ids.lookup(frame) else {
++            return 0;
++        };
++        // SAFETY: held prevents teardown. Native and XeLL number the six markers alike.
++        let code = unsafe { (api.xell_marker)(ll, id, k) };
++        if k == 5 {
++            ids.finish(id);
+         }
+-    };
+-    if kind.is_none() && code == 0 {
+-        *slot = id as u32;
++        if code < 0 {
++            refuse(format!(
++                "xellAddMarkerData({id}, {k}), Native {frame}, returned {code}"
++            ));
++        }
++        return code;
+     }
+-    if kind == Some(5) {
+-        *slot = 0;
+-    }
+-    if code < 0 {
+-        refuse(format!("XeLL marker {kind:?} returned {code}"));
++    let id = ids.next();
++    // SAFETY: held prevents teardown and serializes ID allocation with sleep.
++    let code = unsafe { (api.xell_sleep)(ll, id) };
++    if code == 0 {
++        ids.slept(frame, id);
++    } else if code < 0 {
++        refuse(format!("xellSleep({id}), Native {frame}, returned {code}"));
+     }
+     code
+ }
+@@ -396,9 +437,12 @@ impl Context {
+         *held = Some(Latency {
+             api,
+             handle: this.ll as usize,
+-            slept: [0; 64],
++            ids: TickIds::new(),
+         });
+         GENERATED.store(false, Release);
++        for counter in [&INPUTS, &TAGGED, &PAIRS] {
++            counter.store(0, Relaxed);
++        }
+         LIVE.store(true, Release);
+         tracing::info!(
+             "frame generation: Intel XeSS-FG swap chain ready (2x, XeLL, HUD-less colour)"
+@@ -419,15 +463,31 @@ impl Context {
+         Ok(())
+     }
+
++    fn tick_id(&self, frame: u64) -> Option<u32> {
++        LATENCY
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .as_ref()
++            .filter(|l| l.handle == self.ll as usize)
++            .and_then(|l| l.ids.lookup(frame))
++    }
++
+     pub(super) fn prepare(
+         &mut self,
+         list: &ID3D12GraphicsCommandList7,
+-        id: Option<u32>,
++        frame: Option<u64>,
+         inputs: Option<&Inputs>,
+         plain: Option<&ID3D12Resource>,
+         size: [u32; 2],
+     ) -> Result<(), String> {
+-        let Some(((id, inputs), plain)) = id.filter(|id| slept(*id)).zip(inputs).zip(plain) else {
++        if inputs.is_some() {
++            INPUTS.fetch_add(1, Relaxed);
++        }
++        let Some(((id, inputs), plain)) = frame
++            .and_then(|frame| self.tick_id(frame))
++            .zip(inputs)
++            .zip(plain)
++        else {
+             return self.pause();
+         };
+         let Some(constants) = constants(id, self.last, inputs.said, inputs.view.as_ref()) else {
+@@ -488,12 +548,15 @@ impl Context {
+
+     pub(super) fn present_id(&mut self, frame: u64) -> Result<bool, String> {
+         if self.enabled {
+-            let id = frame as u32;
+-            if self.last != Some(id) || FAILURE.get().is_some() {
++            let Some(id) = self
++                .tick_id(frame)
++                .filter(|id| self.last == Some(*id) && FAILURE.get().is_none())
++            else {
+                 self.pause()?;
+-            }
++                return Ok(false);
++            };
+             // SAFETY: set only the id whose resources were just submitted, before Present.
+-            else if let Err(why) = check("SetPresentId", unsafe {
++            if let Err(why) = check("SetPresentId", unsafe {
+                 (self.api.set_present_id)(self.fg, id)
+             }) {
+                 generate::give_up(generate::Generator::Xess, why);
+@@ -511,6 +574,8 @@ impl Context {
+         // SAFETY: completed call to Present on this context's proxy; writable status.
+         let result = unsafe { (self.api.last_status)(self.fg, &mut status) };
+         let made = extra(result, &status);
++        TAGGED.fetch_add(1, Relaxed);
++        PAIRS.fetch_add(u64::from(made), Relaxed);
+         GENERATED.store(made != 0, Release);
+         #[cfg(test)]
+         eprintln!(
+@@ -538,6 +603,16 @@ impl Context {
+ }
+
+ static GENERATED: AtomicBool = AtomicBool::new(false);
++static INPUTS: AtomicU64 = AtomicU64::new(0);
++static TAGGED: AtomicU64 = AtomicU64::new(0);
++static PAIRS: AtomicU64 = AtomicU64::new(0);
++
++/// Report actual SDK output separately from the requested multiplier.
++pub(super) fn counts() -> String {
++    let [inputs, tagged, pairs] = [&INPUTS, &TAGGED, &PAIRS].map(|n| n.swap(0, Relaxed));
++    format!("XeSS-FG: {inputs} with inputs, {tagged} tagged, {pairs} confirmed pairs")
++}
++
+ pub(super) fn generated() -> bool {
+     live() && GENERATED.load(Acquire)
+ }
+@@ -587,6 +662,42 @@ fn constants(
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn unticked_presents_do_not_advance_or_alias_xell_ticks() {
++        let mut ids = TickIds::new();
++        for frame in 1..=35 {
++            let id = ids.next();
++            ids.slept(frame, id);
++            assert_eq!(u64::from(id), frame);
++            ids.finish(id);
++            assert_eq!(ids.lookup(frame), None);
++        }
++        assert_eq!(ids.lookup(36), None);
++        let id = ids.next();
++        assert_eq!(id, 36);
++        ids.slept(37, id);
++        let later = 37 + (1u64 << 32);
++        assert_eq!(ids.lookup(later), None);
++        ids.slept(later, ids.next());
++        assert_eq!(ids.lookup(37), Some(36));
++        assert_eq!(ids.lookup(later), Some(37));
++        ids.finish(36);
++        assert_eq!(ids.lookup(37), None);
++        assert_eq!(ids.lookup(later), Some(37));
++        assert_eq!(TickIds::new().lookup(later), None);
++    }
++
++    #[test]
++    fn abandoned_ticks_expire_without_retiring_their_successors() {
++        let mut ids = TickIds::new();
++        for n in 1..=65 {
++            ids.slept(2 * n, ids.next());
++        }
++        assert_eq!(ids.lookup(2), None);
++        ids.finish(1);
++        assert_eq!(ids.lookup(130), Some(65));
++    }
++
+     #[test]
+     fn history_requires_consecutive_ticks_and_compatible_inputs() {
+         use generate::tests::{SAID_LARGE, view_at};

@@ -60,26 +60,34 @@ const drawn = (main) => main.querySelectorAll('[data-option]').map((el) => el.ge
   }
 }
 
-// Choosing XeSS-FG must not change the upscaler.
+// Choosing XeSS-FG must preserve the selected upscaler and generation count.
 {
   const w = await open('?later&engines=native');
   w.use('en');
   await w.go('nvidia');
   const row = (key) => w.main.querySelectorAll('[data-option]').find((el) => el.getAttribute('data-option') === key);
-  const generator = row('frame_generator');
-  assert.ok(generator.textContent.includes('Intel XeSS-FG'));
+  assert.ok(row('frame_generator').textContent.includes('Intel XeSS-FG'));
   assert.ok(!row('upscaler').textContent.includes('XeSS-FG'));
-  const list = generator.querySelector('select');
-  if (list) {
-    list.value = 'xess';
-    await list.fire('change');
-  } else {
-    await generator.querySelectorAll('button').find((b) => b.textContent.includes('XeSS')).fire('click');
+  const choices = [['upscaler', 'fsr'], ['frame_generation', 'off'], ['frame_generation', '2x'], ['frame_generator', 'xess']];
+  for (const [key, value] of choices) {
+    const control = row(key);
+    const list = control.querySelector('select');
+    if (list) {
+      assert.ok(list.querySelectorAll('option').some((o) => o.value === value), `${key}: ${value}`);
+      list.value = value;
+      await list.fire('change');
+    } else {
+      const label = w.window.nativeWord(key, value);
+      await control.querySelectorAll('button').find((b) => b.textContent === label).fire('click');
+    }
   }
   const sent = w.calls.filter(([name]) => name === 'native_options_change');
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0][1].changes[0].key, 'frame_generator');
-  assert.equal(sent[0][1].changes[0].value, 'xess');
+  assert.deepEqual(Array.from(sent, ([, { changes }]) => {
+    assert.equal(changes.length, 1);
+    return [changes[0].key, changes[0].value];
+  }), choices);
+  const { rows } = await w.core.invoke('native_options');
+  for (const [key, value] of new Map(choices)) assert.equal(rows.find((r) => r.id === key).value, value, key);
 }
 
 const later = await open('?later&bad&updates');
