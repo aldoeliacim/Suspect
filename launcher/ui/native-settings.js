@@ -25,7 +25,7 @@ function nativeWord(key, word) {
   if (key === 'taa') return [w.off, w.low, w.high][word] || word;
   if (key === 'card_budget' || key === 'stream_budget') return `${word} MB`;
   if (key.startsWith('hdr_') && /^\d+$/.test(word)) return `${word} nits`;
-  return w[word] || { dlss: 'NVIDIA DLSS', fsr: 'AMD FSR', rcas: 'AMD RCAS', cas: 'AMD CAS', nis: 'NVIDIA NIS', j: 'J', k: 'K', l: 'L', m: 'M', d: 'D', e: 'E' }[word] || word;
+  return w[word] || { dlss: 'NVIDIA DLSS', fsr: 'AMD FSR', xess: 'Intel XeSS SR (libxess.dll)', rcas: 'AMD RCAS', cas: 'AMD CAS', nis: 'NVIDIA NIS', j: 'J', k: 'K', l: 'L', m: 'M', d: 'D', e: 'E' }[word] || word;
 }
 
 async function nativeDo(command, args) {

@@ -170,7 +170,7 @@
   };
   const nativeValues = { resolution: '1920x1080', lighting_quality: 'high', frame_generation: '2x', frame_generator: q.get('gen') || 'mvfg' };
   const nativeOptions = () => ({ path: 'C:\\...\\settings.ini', running: q.has('running'), ps5_on: nativeValues.upscaler === 'dlss', ps5_short: false, ps5_x: q.has('series-s'), fsr_frames: !q.has('rtx40'), rows: [
-    ['upscaler', 'nvidia', 'upscaling', ['off', 'dlss', 'fsr'], 'frame_reset'], ['resolution', 'display', 'screen', ['3840x2160', '1920x1080'], 'restart'], ['tearing', 'display', 'limits', ['1', '0'], 'restart'],
+    ['upscaler', 'nvidia', 'upscaling', ['off', 'dlss', 'fsr', 'xess'], 'frame_reset'], ['resolution', 'display', 'screen', ['3840x2160', '1920x1080'], 'restart'], ['tearing', 'display', 'limits', ['1', '0'], 'restart'],
     ['texture_detail', 'graphics', 'detail', ['full', '1 level down', '2 levels down'], 'live'], ['aniso', 'graphics', 'detail', ['16', '8', '0'], 'restart'], ['lighting_quality', 'graphics', 'raw', ['low', 'medium', 'high', 'ultra'], 'live'],
     ['crowd_density', 'performance', 'world', ['0%', '50%', '100%'], 'live'],
     ['frame_generation', 'nvidia', 'fg', ['off', '2x'], 'live'], ['frame_generator', 'nvidia', 'fg', ['dlss', 'fsr'], 'live'],

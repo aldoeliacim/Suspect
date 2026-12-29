@@ -2,7 +2,7 @@
 //! SUSPECT NATIVE's options in this window. They are the lines of its own two files beside the saves, `settings.ini`
 //! and `menu_style.ini` (its F1 menu), so there is one store and the last choice wins. A line is replaced in its place,
 //! the rest of the file stays as it is, and nothing is written while a game is open: Native keeps the file in memory.
-//! The keys and words are those of its `suspect-game/src/settings.rs` (xess is left out: the program has none) and of
+//! The keys and words are those of its `suspect-game/src/settings.rs` and of
 //! `panels/f1/extra.rs`. Left out as they do nothing: volumetrics_quality, water_quality, vrs_enabled, desired_fps and
 //! the rows nobody reads. global_illumination_quality stops at "high": "ultra" lacks guards Classic has.
 
@@ -59,7 +59,7 @@ const DEFS: &[Def] = &[
     d("hdr", "display", "hdr", &["off", "on"], "restart", INI, ANY),
     d("hdr_paper_white", "display", "hdr", &["80", "100", "150", "200", "250", "300", "400", "500"], "restart", MENU, ANY),
     d("hdr_max_nits", "display", "hdr", &["auto", "400", "600", "800", "1000", "1500", "2000", "4000"], "restart", MENU, ANY),
-    d("upscaler", "nvidia", "upscaling", &["off", "dlss", "fsr"], "frame_reset", INI, ANY),
+    d("upscaler", "nvidia", "upscaling", &["off", "dlss", "fsr", "xess"], "frame_reset", INI, ANY),
     d("upscaler_mode", "nvidia", "upscaling", &["native", "ultra quality", "quality", "balanced", "performance", "ultra performance"], "frame_reset", INI, ANY),
     d("upscaler_sharpening", "nvidia", "upscaling", &["off", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1"], "live", INI, ANY),
     d("upscaler_sharpener", "nvidia", "upscaling", &["rcas", "cas", "nis"], "live", INI, NV),
@@ -467,6 +467,15 @@ mod tests {
         // The menu's file has no `default`: the line goes.
         assert_eq!(with("language = es\naniso = 8\n", def("aniso"), ""), "language = es\n");
         assert_eq!(with("", def("aniso"), "8"), "aniso = 8\n");
+    }
+
+    #[test]
+    fn xess_is_an_upscaler_not_a_frame_generator() {
+        let upscaler = def("upscaler");
+        assert!(upscaler.values.contains(&"xess"));
+        assert!(!def("frame_generator").values.contains(&"xess"));
+        let file = with("[picture]\r\nupscaler = fsr\r\n", upscaler, "xess");
+        assert_eq!(said(&file, "upscaler"), "xess");
     }
 
     #[test]

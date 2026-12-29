@@ -60,6 +60,28 @@ const drawn = (main) => main.querySelectorAll('[data-option]').map((el) => el.ge
   }
 }
 
+// Native offers XeSS only for upscaling, and writes its file word, not the display label.
+{
+  const w = await open('?later&engines=native');
+  w.use('en');
+  await w.go('nvidia');
+  const row = (key) => w.main.querySelectorAll('[data-option]').find((el) => el.getAttribute('data-option') === key);
+  const sr = row('upscaler');
+  assert.ok(sr.textContent.includes('Intel XeSS SR'));
+  assert.ok(!row('frame_generator').textContent.includes('XeSS'));
+  const list = sr.querySelector('select');
+  if (list) {
+    list.value = 'xess';
+    await list.fire('change');
+  } else {
+    await sr.querySelectorAll('button').find((b) => b.textContent.includes('XeSS')).fire('click');
+  }
+  const sent = w.calls.filter(([name]) => name === 'native_options_change');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][1].changes[0].key, 'upscaler');
+  assert.equal(sent[0][1].changes[0].value, 'xess');
+}
+
 const later = await open('?later&bad&updates');
 assert.equal(later.S.boot.settings_file, 'suspect.toml');
 later.S.raw = true;

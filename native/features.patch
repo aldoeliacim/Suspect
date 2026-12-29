@@ -201028,3 +201028,1085 @@ index d401d99046266f07d66b4d9d3c0febeea40892f1..dad492a73e980863c67833753603ec2c
              }
              true
          });
+From 1fcdbd92e77d011561e4b0ce905bace5f75a48f9 Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Tue, 29 Dec 2026 01:07:18 -0600
+Subject: [PATCH] Native: add opt-in Intel XeSS Super Resolution
+
+Use the existing external upscaler pass, probe the optional local DLL
+only on request, and retire XeSS contexts after GPU completion. Adapt
+the D3D12 ABI from Classic. Keep automatic selection and frame generation
+unchanged. Cover selection, preset bounds and an opt-in GPU readback.
+
+Co-authored-by: Codex <codex@openai.com>
+---
+ locales/cs.json                               |   2 +-
+ locales/de.json                               |   2 +-
+ locales/en.json                               |   2 +-
+ locales/es.json                               |   2 +-
+ locales/fr.json                               |   2 +-
+ locales/it.json                               |   2 +-
+ locales/pl.json                               |   2 +-
+ locales/pt-BR.json                            |   2 +-
+ locales/ru.json                               |   2 +-
+ locales/tr.json                               |   2 +-
+ locales/zh-CN.json                            |   2 +-
+ locales/zh-TW.json                            |   2 +-
+ native/crates/suspect-game/src/settings.rs    |   4 +-
+ .../suspect-pc/src/panels/f1/base/settings.rs |   4 +-
+ native/crates/suspect-pc/src/render/dlss.rs   |  50 +-
+ .../crates/suspect-pc/src/render/figures.rs   |  13 +-
+ native/crates/suspect-pc/src/render/mod.rs    |   1 +
+ native/crates/suspect-pc/src/render/start.rs  |   1 +
+ .../crates/suspect-pc/src/render/upscaler.rs  |  23 +-
+ native/crates/suspect-pc/src/render/xess.rs   | 453 ++++++++++++++++++
+ .../suspect-pc/src/render/xess_tests.rs       | 134 ++++++
+ 21 files changed, 679 insertions(+), 28 deletions(-)
+ create mode 100644 native/crates/suspect-pc/src/render/xess.rs
+ create mode 100644 native/crates/suspect-pc/src/render/xess_tests.rs
+
+diff --git a/locales/cs.json b/locales/cs.json
+index f290466010de10aa5f2df8508623947bb241c5ab..c534b6314ac6c56c7318bf7d54c167d1086f21fa 100644
+--- a/locales/cs.json
++++ b/locales/cs.json
+@@ -1434,7 +1434,7 @@
+         "setting.tree_tessellation_enabled.about": "Teselace stromů.",
+         "setting.tree_tessellation_enabled.label": "Teselace stromů",
+         "setting.upscaler.about": "Zvolí technologii škálování obrazu: NVIDIA DLSS, AMD FSR (FSR 4 na podporovaných kartách AMD, jinak FSR 3.1) nebo DittoSR (složka dittosr vedle suspect-native.exe nebo cesta v SUSPECT_NATIVE_DITTOSR_PATH). Volba Vypnuto použije škálování hry. Na Series X při výstupu o 1440 řádcích hra vykresluje v plném výstupním rozlišení (nativní 1440p). SUSPECT_NATIVE_NATIVE_1440P=0 při 2560x1440 zachová dvě třetiny rozlišení a SUSPECT_NATIVE_RENDER_1080P=1 nastaví vykreslování na 1080 řádků. V ostatních případech hra vykresluje ve dvou třetinách výstupního rozlišení.",
+-        "setting.upscaler.about.native": "Technologie škálování obrazu: NVIDIA DLSS (karty RTX) nebo AMD FSR (FSR 4, pokud ho karta podporuje, jinak FSR 3.1). Vypnuto: škálování hry podle nastaveného měřítka vykreslování. XeSS v tomto programu nic nedělá.",
++        "setting.upscaler.about.native": "Technologie škálování obrazu: NVIDIA DLSS (karty RTX) nebo AMD FSR (FSR 4, pokud ho karta podporuje, jinak FSR 3.1). Vypnuto: škálování hry podle nastaveného měřítka vykreslování. XeSS SR vyžaduje soubor libxess.dll od Intelu ve složce native.",
+         "setting.upscaler.label": "Škálování obrazu",
+         "setting.upscaler_mode.about": "Při zapnutém DLSS, FSR nebo DittoSR určuje vnitřní rozlišení jako podíl výstupního. Nativní 1, maximální kvalita 0,77, kvalita 0,667, vyvážený 0,58, výkon 0,5 a maximální výkon 0,333. Rozměry se zaokrouhlují na nejbližší násobek 16 pixelů. Nativní režim pouze vyhlazuje hrany.",
+         "setting.upscaler_mode.label": "DLSS/FSR4",
+diff --git a/locales/de.json b/locales/de.json
+index 107144452cf463951fa4fdd1a83957fff50bd8ae..3f810307e51c8a6f576ac55d32793128531bb9ce 100644
+--- a/locales/de.json
++++ b/locales/de.json
+@@ -1438,7 +1438,7 @@
+         "setting.tree_tessellation_enabled.about": "Tessellation von Bäumen.",
+         "setting.tree_tessellation_enabled.label": "Baum-Tessellation",
+         "setting.upscaler.about": "Bild-Upscaling: NVIDIA DLSS oder AMD FSR (FSR 4 wo verfügbar, sonst FSR 3.1) statt des eigenen Upscalers (aus).",
+-        "setting.upscaler.about.native": "Bild-Upscaling: NVIDIA DLSS (RTX-Karten) oder AMD FSR (FSR 4, wo die Karte es hat, sonst FSR 3.1). Aus: der Upscaler des Spiels, nach der Renderskalierung. XeSS bewirkt in diesem Programm nichts.",
++        "setting.upscaler.about.native": "Bild-Upscaling: NVIDIA DLSS (RTX-Karten) oder AMD FSR (FSR 4, wo die Karte es hat, sonst FSR 3.1). Aus: der Upscaler des Spiels, nach der Renderskalierung. XeSS SR benötigt Intels libxess.dll im Ordner native.",
+         "setting.upscaler.label": "Upscaler",
+         "setting.upscaler_mode.about": "Rendergröße bei DLSS/FSR relativ zur Ausgabe: Qualität 0,667, Ausgewogen 0,58, Leistung 0,5, Ultra-Leistung 0,333.",
+         "setting.upscaler_mode.label": "DLSS/FSR4-Modus",
+diff --git a/locales/en.json b/locales/en.json
+index a6e805d61dc84eb6dc31ced58a4947431a24d86f..8cebb7014d8ac62e29adf91cda0d4d980f7719b2 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -1458,7 +1458,7 @@
+         "setting.tree_tessellation_enabled.about": "Tessellation of trees.",
+         "setting.tree_tessellation_enabled.label": "Tree tessellation",
+         "setting.upscaler.about": "What upscales the picture: NVIDIA DLSS, AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1) or DittoSR (its folder dittosr beside suspect-native.exe, or SUSPECT_NATIVE_DITTOSR_PATH). Off: nothing upscales; on Series X the scene is drawn at the full output size up to 3840x2160 with the title's own anti-aliasing (SUSPECT_NATIVE_NATIVE_1440P=0 keeps the title's two thirds, SUSPECT_NATIVE_RENDER_1080P=1 renders 1080 lines at a 1440-line output); on Series S the title's two thirds.",
+-        "setting.upscaler.about.native": "What upscales the picture: NVIDIA DLSS (RTX cards) or AMD FSR (FSR 4 where the card has it, else FSR 3.1). Off: the game's own upscaler, by the render scale. XeSS does nothing in this program.",
++        "setting.upscaler.about.native": "What upscales the picture: NVIDIA DLSS (RTX cards) or AMD FSR (FSR 4 where the card has it, else FSR 3.1). Off: the game's own upscaler, by the render scale. XeSS SR requires Intel’s libxess.dll in the native folder.",
+         "setting.upscaler.label": "Upscaler",
+         "setting.upscaler_mode.about": "Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
+         "setting.upscaler_mode.label": "DLSS/FSR4",
+diff --git a/locales/es.json b/locales/es.json
+index 12f3c2cde59f59fea6726b25586ad04548be3dfa..6656c77a5640a1d5ae593bdcc1b0e3ba9f75550e 100644
+--- a/locales/es.json
++++ b/locales/es.json
+@@ -1436,7 +1436,7 @@
+         "setting.tree_tessellation_enabled.about": "Teselado de los árboles.",
+         "setting.tree_tessellation_enabled.label": "Teselado de árboles",
+         "setting.upscaler.about": "Elige entre NVIDIA DLSS, AMD FSR (FSR 4 en tarjetas AMD compatibles y FSR 3.1 en las demás) o DittoSR. Para usar DittoSR, coloca la carpeta dittosr junto a suspect-native.exe o indica su ruta en SUSPECT_NATIVE_DITTOSR_PATH. Si lo desactivas, el juego renderiza a dos tercios de la resolución de salida.",
+-        "setting.upscaler.about.native": "Qué escala la imagen: NVIDIA DLSS (tarjetas RTX) o AMD FSR (FSR 4 si la tarjeta lo admite; si no, FSR 3.1). Desactivado: el escalador del juego, según la escala de renderizado. XeSS no hace nada en este programa.",
++        "setting.upscaler.about.native": "Qué escala la imagen: NVIDIA DLSS (tarjetas RTX) o AMD FSR (FSR 4 si la tarjeta lo admite; si no, FSR 3.1). Desactivado: el escalador del juego, según la escala de renderizado. XeSS SR requiere libxess.dll de Intel en la carpeta native.",
+         "setting.upscaler.label": "Escalador",
+         "setting.upscaler_mode.about": "Con DLSS, FSR o DittoSR, cada dimensión se calcula como un porcentaje de la de salida y se redondea al múltiplo de 16 píxeles más cercano. Nativo 100 % (solo antialiasing), ultra calidad 77 %, calidad 66,7 %, equilibrado 58 %, rendimiento 50 % y rendimiento ultra 33,3 %.",
+         "setting.upscaler_mode.label": "Modo DLSS/FSR4",
+diff --git a/locales/fr.json b/locales/fr.json
+index f5d4d5bc3446df513fb64bed4df7eb1b559d8190..a4f4c6e8f713ffffa7e83fe32b0640d6721193a6 100644
+--- a/locales/fr.json
++++ b/locales/fr.json
+@@ -1438,7 +1438,7 @@
+         "setting.tree_tessellation_enabled.about": "Tessellation des arbres.",
+         "setting.tree_tessellation_enabled.label": "Tessellation arbres",
+         "setting.upscaler.about": "Mise à l'échelle : NVIDIA DLSS ou AMD FSR (FSR 4 si disponible, sinon FSR 3.1) au lieu de celui du jeu.",
+-        "setting.upscaler.about.native": "Mise à l'échelle de l'image : NVIDIA DLSS (cartes RTX) ou AMD FSR (FSR 4 si la carte le permet, sinon FSR 3.1). Désactivé : l'upscaler du jeu, selon l'échelle de rendu. XeSS n'a aucun effet dans ce programme.",
++        "setting.upscaler.about.native": "Mise à l'échelle de l'image : NVIDIA DLSS (cartes RTX) ou AMD FSR (FSR 4 si la carte le permet, sinon FSR 3.1). Désactivé : l'upscaler du jeu, selon l'échelle de rendu. XeSS SR nécessite le fichier libxess.dll d’Intel dans le dossier native.",
+         "setting.upscaler.label": "Upscaler",
+         "setting.upscaler_mode.about": "Échelle de rendu avec DLSS/FSR : qualité 0,667, équilibré 0,58, performance 0,5, ultra perf. 0,333.",
+         "setting.upscaler_mode.label": "Mode DLSS/FSR4",
+diff --git a/locales/it.json b/locales/it.json
+index 479c6590f34da3de9c3bc10ce445fd6b72f37ae1..391f0203bb169976a55322aed5b883a895f0074a 100644
+--- a/locales/it.json
++++ b/locales/it.json
+@@ -1435,7 +1435,7 @@
+         "setting.tree_tessellation_enabled.about": "Tessellazione degli alberi.",
+         "setting.tree_tessellation_enabled.label": "Tessellazione degli alberi",
+         "setting.upscaler.about": "Cosa fa l'upscaling dell'immagine: NVIDIA DLSS, AMD FSR (FSR 4 sulle schede AMD che lo hanno, altrimenti FSR 3.1) o DittoSR (la sua cartella dittosr accanto a suspect-native.exe, oppure SUSPECT_NATIVE_DITTOSR_PATH), al posto di quello del gioco, che renderizza a due terzi della dimensione di uscita (disattivato).",
+-        "setting.upscaler.about.native": "Cosa fa l'upscaling dell'immagine: NVIDIA DLSS (schede RTX) o AMD FSR (FSR 4 se la scheda lo supporta, altrimenti FSR 3.1). Disattivato: l'upscaler del gioco, secondo la scala di rendering. XeSS non fa nulla in questo programma.",
++        "setting.upscaler.about.native": "Cosa fa l'upscaling dell'immagine: NVIDIA DLSS (schede RTX) o AMD FSR (FSR 4 se la scheda lo supporta, altrimenti FSR 3.1). Disattivato: l'upscaler del gioco, secondo la scala di rendering. XeSS SR richiede libxess.dll di Intel nella cartella native.",
+         "setting.upscaler.label": "Upscaler",
+         "setting.upscaler_mode.about": "Dimensione di rendering mentre DLSS, FSR o DittoSR fanno l'upscaling, ogni lato come frazione di quello dell'uscita: nativo 1 (solo anti-aliasing), ultra qualità 0,77, qualità 0,667, bilanciato 0,58, prestazioni 0,5, ultra prestazioni 0,333, al multiplo di 16 pixel più vicino.",
+         "setting.upscaler_mode.label": "Modalità DLSS/FSR4",
+diff --git a/locales/pl.json b/locales/pl.json
+index 06093375294f5c7190f6527a6aef33a335d4c694..3f3544ccda0b50e90370f96953d55448d00b1fd6 100644
+--- a/locales/pl.json
++++ b/locales/pl.json
+@@ -1434,7 +1434,7 @@
+         "setting.tree_tessellation_enabled.about": "Teselacja drzew.",
+         "setting.tree_tessellation_enabled.label": "Teselacja drzew",
+         "setting.upscaler.about": "Co skaluje obraz: NVIDIA DLSS, AMD FSR (FSR 4 na kartach AMD, które go obsługują, w przeciwnym razie FSR 3.1) lub DittoSR (jego folder dittosr obok suspect-native.exe albo SUSPECT_NATIVE_DITTOSR_PATH), zamiast własnego skalera gry, który renderuje w dwóch trzecich rozmiaru wyjściowego (wył.).",
+-        "setting.upscaler.about.native": "Co skaluje obraz: NVIDIA DLSS (karty RTX) lub AMD FSR (FSR 4, jeśli karta go obsługuje, w przeciwnym razie FSR 3.1). Wył.: skaler gry, według skali renderowania. XeSS w tym programie nic nie robi.",
++        "setting.upscaler.about.native": "Co skaluje obraz: NVIDIA DLSS (karty RTX) lub AMD FSR (FSR 4, jeśli karta go obsługuje, w przeciwnym razie FSR 3.1). Wył.: skaler gry, według skali renderowania. XeSS SR wymaga pliku libxess.dll firmy Intel w folderze native.",
+         "setting.upscaler.label": "Skaler obrazu",
+         "setting.upscaler_mode.about": "Rozmiar renderowania, gdy skaluje DLSS, FSR lub DittoSR, każdy bok jako część boku wyjścia: natywna 1 (samo wygładzanie krawędzi), ultra jakość 0,77, jakość 0,667, zrównoważony 0,58, wydajność 0,5, ultra wydajność 0,333, zaokrąglone do najbliższej wielokrotności 16 pikseli.",
+         "setting.upscaler_mode.label": "Tryb DLSS/FSR4",
+diff --git a/locales/pt-BR.json b/locales/pt-BR.json
+index 85f2bb713ef4ff1e364de1b2df439199172f3b3c..a03edc3df2b363b69a69b5883329b1849f05337f 100644
+--- a/locales/pt-BR.json
++++ b/locales/pt-BR.json
+@@ -1434,7 +1434,7 @@
+         "setting.tree_tessellation_enabled.about": "Tesselação de árvores.",
+         "setting.tree_tessellation_enabled.label": "Tesselação de árvores",
+         "setting.upscaler.about": "Upscaling da imagem: NVIDIA DLSS ou AMD FSR (FSR 4 quando disponível, senão FSR 3.1), em vez do upscaler do jogo.",
+-        "setting.upscaler.about.native": "Upscaling da imagem: NVIDIA DLSS (placas RTX) ou AMD FSR (FSR 4 se a placa tiver suporte, senão FSR 3.1). Desligado: o upscaler do jogo, conforme a escala de renderização. O XeSS não faz nada neste programa.",
++        "setting.upscaler.about.native": "Upscaling da imagem: NVIDIA DLSS (placas RTX) ou AMD FSR (FSR 4 se a placa tiver suporte, senão FSR 3.1). Desligado: o upscaler do jogo, conforme a escala de renderização. O XeSS SR requer o arquivo libxess.dll da Intel na pasta native.",
+         "setting.upscaler.label": "Upscaler",
+         "setting.upscaler_mode.about": "Escala de renderização com DLSS/FSR: qualidade 0,667; balanceado 0,58; desempenho 0,5; ultra desempenho 0,333.",
+         "setting.upscaler_mode.label": "Modo DLSS/FSR4",
+diff --git a/locales/ru.json b/locales/ru.json
+index c4a49639b4de1bb5f88eae7fd7e787289cfbc545..fcae78369c3c4d6eb80490aaa84650be0480d1d7 100644
+--- a/locales/ru.json
++++ b/locales/ru.json
+@@ -1432,7 +1432,7 @@
+     "setting.tree_tessellation_enabled.about": "Тесселяция стволов и веток деревьев.",
+     "setting.tree_tessellation_enabled.label": "Тесселяция деревьев",
+     "setting.upscaler.about": "Апскейлер вместо встроенного (который рендерит в 2/3 разрешения при выкл): NVIDIA DLSS, AMD FSR (FSR 4 или 3.1) или DittoSR (папка dittosr рядом с suspect-native.exe).",
+-    "setting.upscaler.about.native": "Апскейлер изображения: NVIDIA DLSS (карты RTX) или AMD FSR (FSR 4, если карта его поддерживает, иначе FSR 3.1). Выкл: апскейлер самой игры, по масштабу рендера. XeSS в этой программе ничего не делает.",
++    "setting.upscaler.about.native": "Апскейлер изображения: NVIDIA DLSS (карты RTX) или AMD FSR (FSR 4, если карта его поддерживает, иначе FSR 3.1). Выкл: апскейлер самой игры, по масштабу рендера. Для XeSS SR необходим файл libxess.dll от Intel в папке native.",
+     "setting.upscaler.label": "Апскейлер",
+     "setting.upscaler_mode.about": "Масштаб рендера для DLSS, FSR или DittoSR: натив 1.0 (только сглаживание), ультра кач. 0.77, качество 0.667, баланс 0.58, производ. 0.5, ультра произв. 0.333.",
+     "setting.upscaler_mode.label": "Режим DLSS/FSR4",
+diff --git a/locales/tr.json b/locales/tr.json
+index e95a4082bb3da60e6e8bf27334f1488f76870e00..26df3ce887c2c52d316bae701851cf949a9a9ef3 100644
+--- a/locales/tr.json
++++ b/locales/tr.json
+@@ -1435,7 +1435,7 @@
+         "setting.tree_tessellation_enabled.about": "Ağaç mozaiklemesi.",
+         "setting.tree_tessellation_enabled.label": "Ağaç mozaiklemesi",
+         "setting.upscaler.about": "Görüntü ölçekleyici: oyunun kendi ölçekleyicisi yerine NVIDIA DLSS veya AMD FSR (destekleniyorsa FSR 4, yoksa FSR 3.1).",
+-        "setting.upscaler.about.native": "Görüntü ölçekleyici: NVIDIA DLSS (RTX kartlar) veya AMD FSR (kart destekliyorsa FSR 4, yoksa FSR 3.1). Kapalı: oyunun kendi ölçekleyicisi, render ölçeğine göre. XeSS bu programda hiçbir şey yapmaz.",
++        "setting.upscaler.about.native": "Görüntü ölçekleyici: NVIDIA DLSS (RTX kartlar) veya AMD FSR (kart destekliyorsa FSR 4, yoksa FSR 3.1). Kapalı: oyunun kendi ölçekleyicisi, render ölçeğine göre. XeSS SR için native klasöründe Intel’in libxess.dll dosyası gerekir.",
+         "setting.upscaler.label": "Ölçekleyici",
+         "setting.upscaler_mode.about": "DLSS/FSR açıkken işleme ölçeği: kalite 0,667, dengeli 0,58, performans 0,5, ultra perf. 0,333.",
+         "setting.upscaler_mode.label": "DLSS/FSR4 modu",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index 2d9a243da06874c0b31f49bcf04b426e222acfdb..ff65dd4d9f8c6de3bb24a1b78ea33cc65fd09756 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -1438,7 +1438,7 @@
+         "setting.tree_tessellation_enabled.about": "树木曲面细分。",
+         "setting.tree_tessellation_enabled.label": "树木曲面细分",
+         "setting.upscaler.about": "画面超分辨率技术：NVIDIA DLSS 或 AMD FSR（支持 FSR 4 则用 FSR 4，否则 FSR 3.1），替代游戏自带超分（关闭）。",
+-        "setting.upscaler.about.native": "画面超分辨率技术：NVIDIA DLSS（RTX 显卡）或 AMD FSR（显卡支持时用 FSR 4，否则 FSR 3.1）。关闭：使用游戏自带超分，按渲染比例。XeSS 在本程序中不起作用。",
++        "setting.upscaler.about.native": "画面超分辨率技术：NVIDIA DLSS（RTX 显卡）或 AMD FSR（显卡支持时用 FSR 4，否则 FSR 3.1）。关闭：使用游戏自带超分，按渲染比例。使用 XeSS SR 需要将英特尔的 libxess.dll 放入 native 文件夹。",
+         "setting.upscaler.label": "超分辨率",
+         "setting.upscaler_mode.about": "开启 DLSS/FSR 时的渲染比例：质量 0.667、平衡 0.58、性能 0.5、超级性能 0.333（按 16 像素对齐）。",
+         "setting.upscaler_mode.label": "DLSS/FSR4 模式",
+diff --git a/locales/zh-TW.json b/locales/zh-TW.json
+index ae4bc263b6ade9c50025b05f8d8307351f961cc7..c7681ce6c15e2d35193c9ed9003583335f1a766c 100644
+--- a/locales/zh-TW.json
++++ b/locales/zh-TW.json
+@@ -1437,7 +1437,7 @@
+         "setting.tree_tessellation_enabled.about": "樹木曲面細分。",
+         "setting.tree_tessellation_enabled.label": "樹木曲面細分",
+         "setting.upscaler.about": "畫面超解析度技術：NVIDIA DLSS 或 AMD FSR（支援 FSR 4 則用 FSR 4，否則 FSR 3.1），取代遊戲內建超分（關閉）。",
+-        "setting.upscaler.about.native": "畫面超解析度技術：NVIDIA DLSS（RTX 顯示卡）或 AMD FSR（顯示卡支援時用 FSR 4，否則 FSR 3.1）。關閉：使用遊戲內建超分，依渲染比例。XeSS 在本程式中不起作用。",
++        "setting.upscaler.about.native": "畫面超解析度技術：NVIDIA DLSS（RTX 顯示卡）或 AMD FSR（顯示卡支援時用 FSR 4，否則 FSR 3.1）。關閉：使用遊戲內建超分，依渲染比例。使用 XeSS SR 需要將 Intel 的 libxess.dll 放入 native 資料夾。",
+         "setting.upscaler.label": "超解析度",
+         "setting.upscaler_mode.about": "開啟 DLSS/FSR 時的算圖比例：品質 0.667、平衡 0.58、效能 0.5、超級效能 0.333（依 16 像素對齊）。",
+         "setting.upscaler_mode.label": "DLSS/FSR4 模式",
+diff --git a/native/crates/suspect-game/src/settings.rs b/native/crates/suspect-game/src/settings.rs
+index 0d754994fd55063756e8dc43de9c07d6dd6eecf5..f7ab8d04629957dd8c3302fb6d156ba53d4febb1 100644
+--- a/native/crates/suspect-game/src/settings.rs
++++ b/native/crates/suspect-game/src/settings.rs
+@@ -39,7 +39,7 @@ pub enum Target {
+     /// How far that turns a picture at the most, in degrees.
+     FrameWarpReach,
+     /// What answers the title's upscaler (`suspect_gpu::dlss`): 0 the
+-    /// title's own, 1 DLSS, 2 FSR.
++    /// title's own, 1 DLSS, 2 FSR, 3 XeSS SR.
+     Upscaler,
+     /// The upscaled picture's sharpening (`suspect_gpu::sharpen`): 0 off
+     /// to 1.
+@@ -740,7 +740,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "upscaler",
+         page: Page::Picture,
+         label: "Upscaler",
+-        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS or FSR to change the render scale (XeSS is not in this program: it leaves the game's own).",
++        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS SR to change the render scale. XeSS SR requires Intel’s libxess.dll in the native folder.",
+         target: Target::Upscaler,
+         choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+         when: When::Reset,
+diff --git a/native/crates/suspect-pc/src/panels/f1/base/settings.rs b/native/crates/suspect-pc/src/panels/f1/base/settings.rs
+index efe1bfab54d93f4476f9cc09c528a2e8c2709bc9..7a59730c3762d9bfb42e5f2794d81047d4b30fb8 100644
+--- a/native/crates/suspect-pc/src/panels/f1/base/settings.rs
++++ b/native/crates/suspect-pc/src/panels/f1/base/settings.rs
+@@ -439,7 +439,7 @@ const SUSPECTS: &[Setting] = &[
+         key: "upscaler",
+         page: Page::Picture,
+         label: "Upscaler",
+-        about: "What upscales the picture: NVIDIA DLSS (RTX cards) or AMD FSR (FSR 4 where the card has it, else FSR 3.1). Off: the game's own upscaler, by the render scale. XeSS does nothing in this program.",
++        about: "What upscales the picture: NVIDIA DLSS (RTX cards) or AMD FSR (FSR 4 where the card has it, else FSR 3.1). Off: the game's own upscaler, by the render scale. XeSS SR requires Intel’s libxess.dll in the native folder.",
+         target: Target::Upscaler,
+         choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("dittosr", 3.0)],
+         when: When::Reset,
+@@ -449,7 +449,7 @@ const SUSPECTS: &[Setting] = &[
+         key: "upscaler_mode",
+         page: Page::Picture,
+         label: "Upscaler mode",
+-        about: "Render size while DLSS or FSR upscales, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
++        about: "Render size while DLSS, FSR or XeSS upscales, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
+         target: Target::UpscalerScale,
+         choices: &[
+             c("native", 1.0),
+diff --git a/native/crates/suspect-pc/src/render/dlss.rs b/native/crates/suspect-pc/src/render/dlss.rs
+index 29fc4db295e974766dab8f769098092f860c0ad1..75f729f1aca44171d2041c26d28b35b4fd6b8a7e 100644
+--- a/native/crates/suspect-pc/src/render/dlss.rs
++++ b/native/crates/suspect-pc/src/render/dlss.rs
+@@ -1,4 +1,4 @@
+-//! NVIDIA's DLSS in the place of the engine's upscaler, and the engine's calls to it, which go on to AMD's FSR if that is to do it ([`super::fsr`]).
++//! NVIDIA's DLSS in the place of the engine's upscaler, and the engine's calls to it, also shared by AMD's FSR and Intel's XeSS SR.
+ //!
+ //! The engine can hand its picture to an upscaler that is not its own ([`super::upscaler`]: which, and how large the engine draws for it). It then
+ //! calls four functions of a library of AMD's (their descriptions are public: `ffx_api.h`, `ffx_upscale.h`). Those four are here and are answered by
+@@ -22,6 +22,7 @@ use super::rr;
+ use super::sharpen;
+ use super::stretch;
+ use super::upscaler::{self, Who};
++use super::xess;
+
+ pub(super) type Params = c_void;
+ type Init = unsafe extern "C" fn(*const u8, i32, *const u8, *const u16, *mut c_void, u32, *const Info) -> u32;
+@@ -267,6 +268,7 @@ struct Asked {
+     before: Option<rr::View>,
+     /// AMD's, if that is who does it ([`super::fsr`]).
+     fsr: Option<fsr::Context>,
++    xess: Option<xess::Context>,
+     refused: Option<([u32; 2], [u32; 2], u32)>,
+     /// Which made the picture before this one (that with the rays: `true`); none: there is nothing before the next.
+     last: Option<bool>,
+@@ -332,7 +334,10 @@ extern "system" fn create(context: *mut usize, desc: *const u8, _memory: usize)
+         }
+         let mut asked = Asked { flags: field(desc, 0x10), most: [field(desc, 0x14), field(desc, 0x18)], ..Asked::default() };
+         // (The engine begins anew with every reset, which is when another upscaler counts.)
+-        if upscaler::who() == Who::Fsr {
++        let who = upscaler::who();
++        if who == Who::Xess {
++            asked.xess = Some(xess::Context::default());
++        } else if who == Who::Fsr {
+             held(&LEFT_FSR).retain(|(since, _)| since.elapsed() < GONE);
+             let device = super::card::get().map(|card| card.device.clone());
+             match device.ok_or("there is no card".to_owned()).and_then(|device| fsr::Context::new(&device, desc)) {
+@@ -609,7 +614,7 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
+     }
+     let jitter = [number(0x168), number(0x16C)];
+     let (hdr, vectors_at_output) = (asked.flags & HDR != 0, asked.flags & VECTORS_AT_OUTPUT != 0);
+-    let found = if rr::on() && asked.fsr.is_none() {
++    let found = if rr::on() && asked.fsr.is_none() && asked.xess.is_none() {
+         rr::find(&renderer, &rr::Wanted { render, jitter, depth: &depth, vectors: &vectors, hdr, vectors_at_output })
+     } else {
+         None
+@@ -631,6 +636,42 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
+     };
+     let record = |list: &ID3D12GraphicsCommandList7| {
+         turn(list, &out.resource, Is::Home, Is::Written);
++        if let Some(context) = &mut asked.xess {
++            let exposure = exposure.as_ref().filter(|_| !auto_exposure);
++            let mut read: Vec<_> = [&color, &depth, &vectors].into_iter().chain(exposure).collect();
++            read.sort_by_key(|t| t.id);
++            read.dedup_by_key(|t| t.id);
++            read.iter().for_each(|t| turn(list, &t.resource, Is::Home, Is::Read));
++            let between = sharpen::between(&renderer.device, &out, output);
++            if let Some(t) = &between {
++                turn(list, t, Is::Home, Is::Written);
++            }
++            let frame = xess::Frame {
++                color: &color.resource,
++                depth: &depth.resource,
++                vectors: &vectors.resource,
++                exposure: exposure.map(|t| &t.resource),
++                out: between.as_ref().unwrap_or(&out.resource),
++                output,
++                high: vectors_at_output,
++                hdr,
++                pre_exposure: number(0x194),
++                said,
++            };
++            done = context.record(&renderer.device, list, frame);
++            read.iter().for_each(|t| turn(list, &t.resource, Is::Read, Is::Home));
++            match &between {
++                Some(t) if done.is_ok() => sharpen::record(&renderer.device, list, t, &out, output, hdr),
++                Some(t) => turn(list, t, Is::Written, Is::Home),
++                None => {}
++            }
++            turn(list, &out.resource, Is::Written, Is::Home);
++            if done.is_ok() {
++                inputs = super::generate::copied(list, &depth, &vectors, said);
++            }
++            neural = super::neural::copied(list, &depth, &vectors, said, inputs.as_ref().map(|i| &i.copies));
++            return;
++        }
+         if let Some(context) = &mut asked.fsr {
+             let textures = [Some(&color), Some(&depth), Some(&vectors), exposure.as_ref(), masks[0].as_ref(), masks[1].as_ref()];
+             let mut read: Vec<_> = textures.into_iter().flatten().collect();
+@@ -786,7 +827,8 @@ unsafe fn evaluate(r: &mut Recorder, name: usize, desc: *const u8) -> Result<(),
+         super::neural::recorded(r.last(), inputs);
+     }
+     if done.is_ok() {
+-        super::figures::upscaled(render, output, asked.fsr.is_some(), asked.last == Some(true));
++        let by = if asked.xess.is_some() { Who::Xess } else if asked.fsr.is_some() { Who::Fsr } else { Who::Dlss };
++        super::figures::upscaled(render, output, by, asked.last == Some(true));
+     }
+     done
+ }
+diff --git a/native/crates/suspect-pc/src/render/figures.rs b/native/crates/suspect-pc/src/render/figures.rs
+index ede77f68e36edeeea41029f6acb5118cec8b2158..44ef76a3fba4a85f748946fc263934b92b367a8a 100644
+--- a/native/crates/suspect-pc/src/render/figures.rs
++++ b/native/crates/suspect-pc/src/render/figures.rs
+@@ -68,12 +68,17 @@ pub(crate) struct InEffect {
+     pub(crate) generation: bool,
+ }
+
+-/// The two sizes of the picture an upscaler of ours made last, 16 bits each (0: none yet), and by whom: bit 0 FSR, 1 with Ray Reconstruction.
++/// The two sizes of the picture an upscaler of ours made last, 16 bits each (0: none yet), and by whom: bit 0 FSR, 1 with Ray Reconstruction, 2 XeSS.
+ static UPSCALED: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+-pub(super) fn upscaled(render: [u32; 2], output: [u32; 2], fsr: bool, rays: bool) {
++pub(super) fn upscaled(render: [u32; 2], output: [u32; 2], by: upscaler::Who, rays: bool) {
+     let sizes = [render, output].concat().iter().fold(0, |all, &n| all << 16 | u64::from(n.min(0xFFFF)));
+-    UPSCALED[1].store(u64::from(fsr) | u64::from(rays) << 1, Relaxed);
++    let backend = match by {
++        upscaler::Who::Fsr => 1,
++        upscaler::Who::Xess => 4,
++        upscaler::Who::Dlss | upscaler::Who::Own => 0,
++    };
++    UPSCALED[1].store(backend | u64::from(rays) << 1, Relaxed);
+     UPSCALED[0].store(sizes, Relaxed);
+ }
+
+@@ -81,7 +86,7 @@ pub(crate) fn in_effect() -> InEffect {
+     let [sizes, by] = UPSCALED.each_ref().map(|of| of.load(Relaxed));
+     let made = sizes != 0;
+     InEffect {
+-        upscaler: made.then_some(if by & 1 != 0 { "fsr" } else { "dlss" }),
++        upscaler: made.then_some(if by & 4 != 0 { "xess" } else if by & 1 != 0 { "fsr" } else { "dlss" }),
+         sizes: made.then(|| [48, 32, 16, 0].map(|at| (sizes >> at) as u32 & 0xFFFF)),
+         rays: hooks::rays(),
+         reconstruction: by & 2 != 0,
+diff --git a/native/crates/suspect-pc/src/render/mod.rs b/native/crates/suspect-pc/src/render/mod.rs
+index 752d8e9e80194ca271b80bf817e558946da74f61..f0bc24ac4e1ef3ed9ad5568011aec80556d6e6ba 100644
+--- a/native/crates/suspect-pc/src/render/mod.rs
++++ b/native/crates/suspect-pc/src/render/mod.rs
+@@ -140,6 +140,7 @@ pub(crate) mod warp;
+ mod without;
+ mod work;
+ mod workers;
++mod xess;
+ #[cfg(test)]
+ pub(crate) mod testgpu;
+ #[cfg(test)]
+diff --git a/native/crates/suspect-pc/src/render/start.rs b/native/crates/suspect-pc/src/render/start.rs
+index 5cd50213a961212a5111c8654265792fa1de6b95..8c883707762d3402c7802753e3a868a5336a0db0 100644
+--- a/native/crates/suspect-pc/src/render/start.rs
++++ b/native/crates/suspect-pc/src/render/start.rs
+@@ -192,6 +192,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
+                 }
+                 // SAFETY: a draw has a pipeline in its list, or is through with it, within microseconds; or the title stands still for good.
+                 unsafe { r.programs.turn(&|when| lists.through(when)) };
++                super::xess::sweep(|when| lists.through(when));
+             }
+         };
+         thread("pc-pipelines".into(), Box::new(turns))?;
+diff --git a/native/crates/suspect-pc/src/render/upscaler.rs b/native/crates/suspect-pc/src/render/upscaler.rs
+index 43e435afc8e26189bf81b81c88686a813c4ac147..881534e7bb122ca48926736c416a7abdb299d8ce 100644
+--- a/native/crates/suspect-pc/src/render/upscaler.rs
++++ b/native/crates/suspect-pc/src/render/upscaler.rs
+@@ -19,6 +19,7 @@ pub(crate) enum Who {
+     Own,
+     Dlss,
+     Fsr,
++    Xess,
+ }
+
+ impl Who {
+@@ -28,6 +29,7 @@ impl Who {
+             Who::Own => true,
+             Who::Dlss => super::dlss::there(),
+             Who::Fsr => super::fsr::there(),
++            Who::Xess => super::xess::there(),
+         }
+     }
+
+@@ -36,16 +38,17 @@ impl Who {
+             Who::Own => "the engine's own",
+             Who::Dlss => "DLSS",
+             Who::Fsr => "FSR",
++            Who::Xess => "XeSS",
+         }
+     }
+ }
+
+-/// Those of ours, the best first.
++/// Automatic selection, in priority order. XeSS is opt-in, including on Intel.
+ const OURS: [Who; 2] = [Who::Dlss, Who::Fsr];
+
+ /// Whether there is one of ours at all.
+ pub(super) fn any() -> bool {
+-    OURS.into_iter().any(Who::there)
++    OURS.into_iter().any(Who::there) || super::xess::present()
+ }
+
+ /// An upscaler and how much of the output's width and height is drawn for it (bits of a float).
+@@ -80,7 +83,7 @@ pub(crate) fn ask_part(part: Option<f64>) {
+
+ /// Whether the player wants one of ours, as far as is known before there is a card: whether it is to be had shows later.
+ pub(super) fn may_be_ours() -> bool {
+-    matches!(ASKED.load(Relaxed), NOTHING | 1 | 2)
++    matches!(ASKED.load(Relaxed), NOTHING | 1 | 2 | 3)
+ }
+
+ /// Who that number means: one that is not to be had leaves the engine's own.
+@@ -89,6 +92,7 @@ fn meant(which: u32, there: impl Fn(Who) -> bool) -> Who {
+         NOTHING => OURS.into_iter().find(|&w| there(w)),
+         1 => Some(Who::Dlss),
+         2 => Some(Who::Fsr),
++        3 => Some(Who::Xess),
+         _ => None,
+     };
+     one.filter(|&w| there(w)).unwrap_or(Who::Own)
+@@ -266,6 +270,7 @@ pub unsafe fn install(base: usize, hooks: &'static Hooks, kept: bool) -> Result<
+     if !kept && let Some(card) = super::card::get() {
+         super::dlss::install(&card.device);
+         super::fsr::install(&card.device);
++        super::xess::install();
+     }
+     super::generate::camera_is(base, hooks);
+     ABLE.store(base + mode.caps, Relaxed);
+@@ -311,11 +316,21 @@ mod tests {
+     #[test]
+     fn one_that_is_not_to_be_had_leaves_the_engine_s_own() {
+         let all = [NOTHING, 0, 1, 2, 3];
+-        assert_eq!(all.map(|n| meant(n, |_| true)), [Who::Dlss, Who::Own, Who::Dlss, Who::Fsr, Who::Own]);
++        assert_eq!(all.map(|n| meant(n, |_| true)), [Who::Dlss, Who::Own, Who::Dlss, Who::Fsr, Who::Xess]);
+         assert_eq!(all.map(|n| meant(n, |w| w == Who::Fsr)), [Who::Fsr, Who::Own, Who::Own, Who::Fsr, Who::Own]);
+         assert_eq!(all.map(|n| meant(n, |_| false)), [Who::Own; 5]);
+     }
+
++    #[test]
++    fn explicit_xess_uses_the_requested_backend_only_when_available() {
++        let only_xess = |who| who == Who::Xess;
++        assert_eq!(meant(3, only_xess), Who::Xess);
++        assert_eq!(meant(NOTHING, only_xess), Who::Own);
++        assert_eq!(meant(3, |who| !only_xess(who)), Who::Own);
++        assert_eq!(meant(3, |_| false), Who::Own);
++        assert_eq!(meant(4, |_| true), Who::Own);
++    }
++
+     #[test]
+     fn a_wish_has_to_stand_for_a_while() {
+         let [one, other] = [1.0f32, 0.5].map(|part| Choice { who: Who::Dlss, part: part.to_bits() });
+diff --git a/native/crates/suspect-pc/src/render/xess.rs b/native/crates/suspect-pc/src/render/xess.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d61c9ded1219211656d453d98df5f4e0c89cfc58
+--- /dev/null
++++ b/native/crates/suspect-pc/src/render/xess.rs
+@@ -0,0 +1,453 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//! Intel XeSS Super Resolution. ABI and input conventions adapted from Suspect Classic's
++//! `engine/crates/suspect-gpu/src/xess.rs` (Intel XeSS SDK, `xess.h`, `xess_d3d12.h`).
++//! No link-time dependency. Only an explicit selection opens the player's DLL, by absolute
++//! path beside the running Native program, never through the working directory or PATH.
++use std::ffi::c_void;
++use std::os::windows::ffi::OsStrExt;
++use std::path::PathBuf;
++use std::ptr::null_mut;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::{Mutex, OnceLock};
++use std::time::Instant;
++
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::core::Interface;
++
++use super::generate::Said;
++
++/// `xess_d3d12_init_params_t` (packed to 8, as `repr(C)` lays it out).
++#[repr(C)]
++#[derive(Default)]
++struct InitParams {
++    output: [u32; 2],
++    quality: i32,
++    flags: u32,
++    creation_node_mask: u32,
++    visible_node_mask: u32,
++    temp_buffer_heap: *mut c_void,
++    buffer_heap_offset: u64,
++    temp_texture_heap: *mut c_void,
++    texture_heap_offset: u64,
++    pipeline_library: *mut c_void,
++}
++
++/// `xess_d3d12_execute_params_t`.
++#[repr(C)]
++#[derive(Default)]
++struct ExecuteParams {
++    color: *mut c_void,
++    velocity: *mut c_void,
++    depth: *mut c_void,
++    exposure_scale: *mut c_void,
++    responsive_mask: *mut c_void,
++    output: *mut c_void,
++    jitter: [f32; 2],
++    exposure: f32,
++    reset_history: u32,
++    input: [u32; 2],
++    color_base: [u32; 2],
++    velocity_base: [u32; 2],
++    depth_base: [u32; 2],
++    responsive_mask_base: [u32; 2],
++    reserved0: [u32; 2],
++    output_base: [u32; 2],
++    descriptor_heap: *mut c_void,
++    descriptor_heap_offset: u32,
++}
++
++const _: () = {
++    assert!(std::mem::size_of::<InitParams>() == 64);
++    assert!(std::mem::offset_of!(InitParams, temp_buffer_heap) == 24);
++    assert!(std::mem::offset_of!(ExecuteParams, jitter) == 48);
++    assert!(std::mem::offset_of!(ExecuteParams, input) == 64);
++    assert!(std::mem::offset_of!(ExecuteParams, descriptor_heap) == 120);
++    assert!(std::mem::size_of::<ExecuteParams>() == 136);
++};
++
++type Handle = *mut c_void;
++type Size = [u32; 2];
++type Create = unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32;
++type Destroy = unsafe extern "C" fn(Handle) -> i32;
++type Resolution =
++    unsafe extern "C" fn(Handle, *const Size, i32, *mut Size, *mut Size, *mut Size) -> i32;
++type Init = unsafe extern "C" fn(Handle, *const InitParams) -> i32;
++type Velocity = unsafe extern "C" fn(Handle, f32, f32) -> i32;
++type Exposure = unsafe extern "C" fn(Handle, f32) -> i32;
++type Execute = unsafe extern "C" fn(Handle, *mut c_void, *const ExecuteParams) -> i32;
++
++struct Api {
++    create: Create,
++    destroy: Destroy,
++    resolution: Resolution,
++    init: Init,
++    velocity: Velocity,
++    exposure: Exposure,
++    execute: Execute,
++}
++
++static PATH: OnceLock<PathBuf> = OnceLock::new();
++static API: OnceLock<Option<Api>> = OnceLock::new();
++static FAILED: AtomicBool = AtomicBool::new(false);
++
++pub(super) fn install() {
++    if let Ok(exe) = std::env::current_exe() {
++        let path = exe.with_file_name("libxess.dll");
++        if path.is_file() {
++            let _ = PATH.set(path);
++        }
++    }
++}
++
++/// The four engine entry points must be available even if XeSS is selected later in F1.
++pub(super) fn present() -> bool {
++    PATH.get().is_some()
++}
++
++fn load(path: &std::path::Path) -> Result<Api, String> {
++    use windows_sys::Win32::System::LibraryLoader::{
++        GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
++        LoadLibraryExW,
++    };
++    let name: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
++    // SAFETY: terminated path; the module stays loaded for the life of the process.
++    let module = unsafe {
++        LoadLibraryExW(
++            name.as_ptr(),
++            null_mut(),
++            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
++        )
++    };
++    if module.is_null() {
++        return Err(format!(
++            "loading libxess.dll: {}",
++            std::io::Error::last_os_error()
++        ));
++    }
++    macro_rules! export {
++        ($name:literal, $ty:ty) => {{
++            let name = $name;
++            // SAFETY: a live module, a C string and the signature from the SDK headers.
++            unsafe {
++                let f = GetProcAddress(module, name.as_ptr().cast())
++                    .ok_or_else(|| format!("missing {name:?}"))?;
++                std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(f)
++            }
++        }};
++    }
++    Ok(Api {
++        create: export!(c"xessD3D12CreateContext", Create),
++        destroy: export!(c"xessDestroyContext", Destroy),
++        resolution: export!(c"xessGetOptimalInputResolution", Resolution),
++        init: export!(c"xessD3D12Init", Init),
++        velocity: export!(c"xessSetVelocityScale", Velocity),
++        exposure: export!(c"xessSetExposureMultiplier", Exposure),
++        execute: export!(c"xessD3D12Execute", Execute),
++    })
++}
++
++/// Probe device support before telling the engine to give up its own upscaler.
++pub(super) fn there() -> bool {
++    super::card::get().is_some_and(|card| available(&card.device))
++}
++
++fn available(device: &ID3D12Device) -> bool {
++    let Some(path) = PATH.get() else { return false };
++    !FAILED.load(Ordering::Relaxed)
++        && API
++            .get_or_init(|| {
++                load(path)
++                    .and_then(|api| {
++                        drop(Owned::create(&api, device)?);
++                        Ok(api)
++                    })
++                    .inspect_err(|why| tracing::warn!("XeSS: {why}; keeping the game's upscaler"))
++                    .ok()
++            })
++            .is_some()
++}
++
++fn check(call: &str, result: i32) -> Result<(), String> {
++    // Negative codes are errors; positive ones are SDK warnings.
++    if result < 0 {
++        Err(format!("XeSS: {call} failed ({result})"))
++    } else {
++        Ok(())
++    }
++}
++
++struct Owned {
++    handle: Handle,
++    destroy: Destroy,
++}
++
++// SAFETY: the context is used exclusively under the engine context lock and ownership
++// passes to the retirement queue only when no more calls can be made with it.
++unsafe impl Send for Owned {}
++
++impl Owned {
++    fn create(api: &Api, device: &ID3D12Device) -> Result<Self, String> {
++        let mut handle = null_mut();
++        // SAFETY: a live device and space for the returned handle.
++        check("create", unsafe {
++            (api.create)(device.as_raw(), &mut handle)
++        })?;
++        if handle.is_null() {
++            return Err("XeSS: null context".into());
++        }
++        Ok(Self {
++            handle,
++            destroy: api.destroy,
++        })
++    }
++}
++
++impl Drop for Owned {
++    fn drop(&mut self) {
++        // SAFETY: sole owner, either never submitted or all its lists have completed.
++        let result = unsafe { (self.destroy)(self.handle) };
++        if result < 0 {
++            tracing::warn!("XeSS: destroy failed ({result})");
++        }
++    }
++}
++
++const HIGH_RES_MV: u32 = 1;
++const INVERTED_DEPTH: u32 = 1 << 1;
++const EXPOSURE_TEXTURE: u32 = 1 << 2;
++const LDR_INPUT: u32 = 1 << 6;
++const JITTERED_MV: u32 = 1 << 7;
++const AUTO_EXPOSURE: u32 = 1 << 8;
++
++fn flags(hdr: bool, high: bool, inverted: bool, jittered: bool, exposure: bool) -> u32 {
++    let mut bits = if exposure {
++        EXPOSURE_TEXTURE
++    } else {
++        AUTO_EXPOSURE
++    };
++    if !hdr {
++        bits |= LDR_INPUT;
++    }
++    if high {
++        bits |= HIGH_RES_MV;
++    }
++    if inverted {
++        bits |= INVERTED_DEPTH;
++    }
++    if jittered {
++        bits |= JITTERED_MV;
++    }
++    bits
++}
++
++#[derive(Clone, Copy)]
++struct Range {
++    min: Size,
++    max: Size,
++}
++
++impl Range {
++    fn accepts(self, input: Size) -> bool {
++        (0..2).all(|i| input[i] != 0 && (self.min[i]..=self.max[i]).contains(&input[i]))
++    }
++}
++
++/// Native rounds each axis separately. Query both bounds rather than assuming a fixed
++/// mapping from the menu's quality names to Intel's (which changed in SDK 1.3).
++fn preset(
++    input: Size,
++    mut query: impl FnMut(i32) -> Option<Range>,
++) -> Result<(i32, Range), String> {
++    // XeSS AA (106) through Ultra Performance (100), tightest range first.
++    (100..=106)
++        .rev()
++        .find_map(|q| query(q).filter(|r| r.accepts(input)).map(|r| (q, r)))
++        .ok_or_else(|| format!("XeSS: no preset for {input:?}"))
++}
++
++struct Ready {
++    context: Owned,
++    output: Size,
++    flags: u32,
++    range: Range,
++    fresh: bool,
++}
++
++impl Ready {
++    fn new(
++        api: &Api,
++        device: &ID3D12Device,
++        input: Size,
++        output: Size,
++        flags: u32,
++    ) -> Result<Self, String> {
++        let context = Owned::create(api, device)?;
++        let (quality, range) = preset(input, |quality| {
++            let (mut best, mut min, mut max) = ([0; 2], [0; 2], [0; 2]);
++            // SAFETY: the new context and separate, live SDK dimension pairs.
++            let code = unsafe {
++                (api.resolution)(
++                    context.handle,
++                    &output,
++                    quality,
++                    &mut best,
++                    &mut min,
++                    &mut max,
++                )
++            };
++            (code >= 0).then_some(Range { min, max })
++        })?;
++        let params = InitParams {
++            output,
++            quality,
++            flags,
++            ..Default::default()
++        };
++        // SAFETY: this context has not been initialized or submitted yet.
++        check("init", unsafe { (api.init)(context.handle, &params) })?;
++        tracing::info!("XeSS: {input:?} to {output:?}, preset {quality}, flags {flags:#x}");
++        Ok(Self {
++            context,
++            output,
++            flags,
++            range,
++            fresh: true,
++        })
++    }
++}
++
++static RETIRED: Mutex<Vec<(Instant, Owned)>> = Mutex::new(Vec::new());
++
++/// Called by the renderer's existing pipeline maintenance thread. A wall-clock
++/// timeout is not sufficient: the GPU may still be using an old context after a reset.
++pub(super) fn sweep(through: impl Fn(Instant) -> bool) {
++    RETIRED
++        .lock()
++        .unwrap_or_else(|e| e.into_inner())
++        .retain(|(when, _)| !through(*when));
++}
++
++#[derive(Default)]
++pub(super) struct Context(Option<Ready>);
++
++impl Drop for Context {
++    fn drop(&mut self) {
++        self.retire();
++    }
++}
++
++impl Context {
++    fn retire(&mut self) {
++        if let Some(old) = self.0.take() {
++            RETIRED
++                .lock()
++                .unwrap_or_else(|e| e.into_inner())
++                .push((Instant::now(), old.context));
++        }
++    }
++
++    /// The list is private to this pass. The caller holds the inputs in shader-read
++    /// state and the output in UAV state and keeps them alive until submission completes.
++    pub(super) fn record(
++        &mut self,
++        device: &ID3D12Device,
++        list: &ID3D12GraphicsCommandList7,
++        frame: Frame<'_>,
++    ) -> Result<(), String> {
++        if FAILED.load(Ordering::Relaxed) {
++            return Err("XeSS: waiting for a frame reset".into());
++        }
++        let api = API
++            .get()
++            .and_then(Option::as_ref)
++            .ok_or("XeSS: not loaded")?;
++        self.run(api, device, list, frame).inspect_err(|_| {
++            // The next normal frame reset returns to the game's upscaler. Never pass
++            // a failed XeSS frame off as a successful DLSS or FSR dispatch.
++            FAILED.store(true, Ordering::Relaxed);
++        })
++    }
++
++    fn run(
++        &mut self,
++        api: &Api,
++        device: &ID3D12Device,
++        list: &ID3D12GraphicsCommandList7,
++        frame: Frame<'_>,
++    ) -> Result<(), String> {
++        let Frame {
++            color,
++            depth,
++            vectors,
++            exposure,
++            out,
++            output,
++            high,
++            hdr,
++            pre_exposure,
++            said,
++        } = frame;
++        let bits = flags(
++            hdr,
++            high,
++            said.inverted,
++            said.vectors_jittered,
++            exposure.is_some(),
++        );
++        let input = said.render;
++        if !self
++            .0
++            .as_ref()
++            .is_some_and(|r| r.output == output && r.flags == bits && r.range.accepts(input))
++        {
++            self.retire();
++            self.0 = Some(Ready::new(api, device, input, output, bits)?);
++        }
++        let state = self.0.as_mut().ok_or("XeSS: no context")?;
++        let handle = state.context.handle;
++        let [x, y] = said.vectors_scale.map(|v| if v == 0.0 { 1.0 } else { v });
++        let multiplier = if pre_exposure > 0.0 {
++            pre_exposure.recip()
++        } else {
++            1.0
++        };
++        let params = ExecuteParams {
++            color: color.as_raw(),
++            velocity: vectors.as_raw(),
++            depth: depth.as_raw(),
++            exposure_scale: exposure.map_or(null_mut(), Interface::as_raw),
++            output: out.as_raw(),
++            jitter: said.jitter,
++            exposure: 1.0,
++            reset_history: u32::from(said.reset || state.fresh),
++            input,
++            ..Default::default()
++        };
++        state.fresh = true;
++        // SAFETY: live, initialized context, exclusive recording and the resources above.
++        unsafe {
++            check("velocity scale", (api.velocity)(handle, x, y))?;
++            check("exposure multiplier", (api.exposure)(handle, multiplier))?;
++            check("execute", (api.execute)(handle, list.as_raw(), &params))?;
++        }
++        state.fresh = false;
++        Ok(())
++    }
++}
++
++pub(super) struct Frame<'a> {
++    pub color: &'a ID3D12Resource,
++    pub depth: &'a ID3D12Resource,
++    pub vectors: &'a ID3D12Resource,
++    pub exposure: Option<&'a ID3D12Resource>,
++    pub out: &'a ID3D12Resource,
++    pub output: Size,
++    pub high: bool,
++    pub hdr: bool,
++    pub pre_exposure: f32,
++    pub said: Said,
++}
++
++#[cfg(test)]
++#[path = "xess_tests.rs"]
++mod tests;
+diff --git a/native/crates/suspect-pc/src/render/xess_tests.rs b/native/crates/suspect-pc/src/render/xess_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5248d3d58482f804416cc82b2ff7f2f393782053
+--- /dev/null
++++ b/native/crates/suspect-pc/src/render/xess_tests.rs
+@@ -0,0 +1,134 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++use super::*;
++
++#[test]
++fn maps_motion_depth_and_exposure_independently() {
++    assert_eq!(flags(true, false, true, false, true), 0x06);
++    assert_eq!(flags(false, true, false, true, false), 0x1c1);
++    assert_eq!(flags(true, false, false, false, false), 0x100);
++}
++
++#[test]
++fn rounded_sizes_must_fit_both_axes_of_a_supported_preset() {
++    let ranges = |quality| {
++        let min = match quality {
++            106 => [2560, 1440],
++            104 => [1707, 960],
++            103 => [1506, 848],
++            _ => return None,
++        };
++        Some(Range {
++            min,
++            max: [2560, 1440],
++        })
++    };
++    assert_eq!(preset([2560, 1440], ranges).unwrap().0, 106);
++    assert_eq!(preset([1704, 960], ranges).unwrap().0, 103);
++    assert_eq!(preset([1712, 952], ranges).unwrap().0, 103);
++    assert!(preset([3000, 960], ranges).is_err());
++    assert!(preset([0, 0], ranges).is_err());
++}
++
++#[test]
++fn missing_runtime_is_not_loaded() {
++    let exe = std::env::current_exe().unwrap();
++    assert!(load(&exe.join("libxess.dll")).is_err());
++}
++
++#[test]
++fn sdk_errors_are_not_success() {
++    assert!(check("create", -1).is_err());
++    assert!(check("execute", -4).is_err());
++    assert!(check("driver", 2).is_ok());
++}
++
++/// Opt-in: exercises Intel's actual DLL and reads back a synthetic image, no game files.
++#[test]
++#[ignore = "requires libxess.dll beside the test executable and a compatible D3D12 adapter"]
++fn xess_d3d12_readback() {
++    use crate::render::passes::{Is, texture, turn};
++    use crate::render::testgpu::{Gpu, committed};
++    use windows::Win32::Graphics::Dxgi::Common::*;
++
++    let gpu = Gpu::get().expect("D3D12 device");
++    install();
++    assert!(present(), "libxess.dll missing");
++    assert!(available(&gpu.device), "XeSS device probe failed");
++    let (input, output) = ([640, 360], [1280, 720]);
++    let format = DXGI_FORMAT_R16G16B16A16_FLOAT;
++    let color = texture(&gpu.device, input, format).unwrap();
++    let depth = texture(&gpu.device, input, DXGI_FORMAT_R32_FLOAT).unwrap();
++    let vectors = texture(&gpu.device, input, DXGI_FORMAT_R16G16_FLOAT).unwrap();
++    let out = texture(&gpu.device, output, format).unwrap();
++    let pitch = output[0] * 8;
++    let bytes = u64::from(pitch) * u64::from(output[1]);
++    let buffer = committed(
++        &gpu.device,
++        D3D12_HEAP_TYPE_DEFAULT,
++        bytes,
++        D3D12_RESOURCE_FLAG_NONE,
++    );
++    let fill = |t: &ID3D12Resource, fmt, size: Size, pixel: &[u8]| {
++        let data = pixel.repeat((size[0] * size[1]) as usize);
++        gpu.write_buffer(&buffer, 0, &data);
++        gpu.copy_rows(t, &buffer, fmt, size, size[0] * pixel.len() as u32, true);
++    };
++    fill(&vectors, DXGI_FORMAT_R16G16_FLOAT, input, &[0; 4]);
++    fill(&depth, DXGI_FORMAT_R32_FLOAT, input, &0.5f32.to_le_bytes());
++    fill(&color, format, input, &[0, 0x38, 0, 0x34, 0, 0x30, 0, 0x3c]);
++    fill(&out, format, output, &[0; 8]);
++    let mut context = Context::default();
++    for reset in [true, false] {
++        let said = Said {
++            render: input,
++            vectors_size: input,
++            vectors_scale: [640.0, 360.0],
++            jitter: [0.25, -0.25],
++            reset,
++            planes: [0.1, 1000.0],
++            fov: 1.0,
++            inverted: true,
++            vectors_jittered: false,
++        };
++        gpu.run(|list| {
++            let read = [&color, &depth, &vectors];
++            for t in read {
++                turn(list, t, Is::Home, Is::Read);
++            }
++            turn(list, &out, Is::Home, Is::Written);
++            let frame = Frame {
++                color: &color,
++                depth: &depth,
++                vectors: &vectors,
++                exposure: None,
++                out: &out,
++                output,
++                high: false,
++                hdr: true,
++                pre_exposure: 1.0,
++                said,
++            };
++            context.record(&gpu.device, list, frame).unwrap();
++            turn(list, &out, Is::Written, Is::Home);
++            for t in read {
++                turn(list, t, Is::Read, Is::Home);
++            }
++        });
++    }
++    gpu.copy_rows(&out, &buffer, format, output, pitch, false);
++    let middle = u64::from(output[1] / 2 * pitch + output[0] / 2 * 8);
++    let data = gpu.read_buffer(&buffer, middle, 8);
++    let [r, g, b] = [0, 2, 4].map(|i| u16::from_le_bytes([data[i], data[i + 1]]));
++    eprintln!("XeSS center, RGB16F: {r:04x} {g:04x} {b:04x}");
++    // Positive finite half-floats have the same order as their unsigned bit patterns.
++    assert!(
++        0 < b && b < g && g < r && r < 0x7c00,
++        "RGB: {r:x} {g:x} {b:x}"
++    );
++    drop(context);
++    sweep(|_| false);
++    assert!(!RETIRED.lock().unwrap().is_empty());
++    sweep(|_| true); // Gpu::run waited for both lists.
++    assert!(RETIRED.lock().unwrap().is_empty());
++    assert!(gpu.complaints().is_empty());
++}

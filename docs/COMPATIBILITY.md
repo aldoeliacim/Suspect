@@ -15,7 +15,7 @@ Suspect 3.0.0 has two engines, and each one asks its own things of the PC. Suspe
 | **PC** | 64-bit Windows 10 or 11, and a CPU with AVX2 (x86-64-v3) | 64-bit Windows. We have tried it on Windows 11 only |
 | **Graphics card** | NVIDIA GTX 16, RTX 20 or newer | NVIDIA, AMD or Intel, with Direct3D 12 feature level 12_0, Shader Model 6.6, resource binding tier 3, tiled resources tier 2, mesh shaders and enhanced barriers (a recent driver) |
 | **Ray tracing** | Off, lite or full | Optional. It needs DXR 1.1 |
-| **Upscaling and frame generation** | By card: see [Graphics cards](#graphics-cards) | On NVIDIA RTX cards: DLSS Super Resolution, DLAA, Ray Reconstruction and Reflex, and DLSS frame generation on RTX 40 and 50. Not tied to a brand: FSR upscaling and FSR frame generation (experimental). XeSS is not in Native |
+| **Upscaling and frame generation** | By card: see [Graphics cards](#graphics-cards) | On NVIDIA RTX cards: DLSS Super Resolution, DLAA, Ray Reconstruction and Reflex, and DLSS frame generation on RTX 40 and 50. Not tied to a brand: FSR upscaling and FSR frame generation (experimental). Optional [Intel XeSS Super Resolution](../README.md) with a user-provided `native/libxess.dll` in supporting builds (not 3.1.1); no XeSS frame generation |
 | **Disk** | About 10 GB free for the cache | Room for its own caches |
 
 Suspect Native does not require Resizable BAR: without it you get a warning only. It has code for NVIDIA, AMD and Intel cards. We have no RTX 40 or 50, so nobody has seen DLSS frame generation in Native.
