@@ -20,6 +20,7 @@ function nativeWord(key, word) {
   const w = nativeWords().words;
   if (key === 'resolution') return word.replace('x', ' × ');
   if (key === 'upscaler' && word === 'xess') return 'Intel XeSS SR (libxess.dll)';
+  if (key === 'frame_generator' && word === 'xess') return 'Intel XeSS-FG (2×)';
   if (key === 'tearing') return w[word === '1' ? 'on' : 'off'];
   if (key === 'perf_overlay') return { 0: w.off, mini: w.small, 1: w['medium panel'] }[word] || word;
   if (key === 'aniso') return word === '0' ? w.off : `${word}x`;
@@ -65,7 +66,7 @@ async function nativeFgNotes(view) {
   const { text } = nativeWords();
   const notes = [];
   if (['mvfg', 'ditto'].includes(value('frame_generator'))) notes.push(h('p', { class: 'note' }, text.fgclassic));
-  if (!['', 'off'].includes(value('frame_generation')) && (view.fsr_frames || value('frame_generator') === 'fsr')) {
+  if (!['', 'off'].includes(value('frame_generation')) && ((view.fsr_frames && !value('frame_generator')) || value('frame_generator') === 'fsr')) {
     const files = await call('native_files').catch(() => null);
     if (files && !files.fsr) notes.push(h('div', { class: 'callout', role: 'status' }, h('span', null, text.fgfsr), nativeGet('fsr', 'primary')));
   }

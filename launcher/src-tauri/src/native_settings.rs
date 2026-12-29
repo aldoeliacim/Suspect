@@ -68,7 +68,7 @@ const DEFS: &[Def] = &[
     d("rr_preset", "nvidia", "upscaling", &["d", "e"], "live", INI, RTX),
     d("dlss_preset", "nvidia", "upscaling", &["k", "j", "m", "l"], "live", INI, RTX),
     d("frame_generation", "nvidia", "fg", &["off", "2x", "3x", "4x", "5x", "6x"], "live", INI, ANY),
-    d("frame_generator", "nvidia", "fg", &["dlss", "fsr"], "live", INI, ANY),
+    d("frame_generator", "nvidia", "fg", &["dlss", "fsr", "xess"], "live", INI, ANY),
     d("stay_under_screen", "nvidia", "fg", &["off", "on"], "live", INI, ANY),
     d("reflex", "nvidia", "latency", &["off", "on", "boost"], "live", INI, NV),
     d("frame_warp", "nvidia", "latency", &["off", "on"], "live", INI, RTX),
@@ -470,18 +470,30 @@ mod tests {
     }
 
     #[test]
-    fn xess_sr_and_default_keep_generation_off_and_the_generator_unchanged() {
+    fn xess_frame_generation_does_not_select_an_upscaler() {
+        let generator = def("frame_generator");
+        assert!(generator.values.contains(&"xess"));
+        let file = with("[picture]\nupscaler = fsr\nframe_generation = 2x\n", generator, "xess");
+        assert_eq!(said(&file, "frame_generator"), "xess");
+        assert_eq!(said(&file, "upscaler"), "fsr");
+        assert_eq!(said(&file, "frame_generation"), "2x");
+    }
+
+    #[test]
+    fn changing_the_upscaler_preserves_generation_and_the_generator() {
         let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let home = Home { root: std::env::temp_dir().join(format!("suspect-sr-{}-{id}", std::process::id())) };
         std::fs::create_dir(&home.root).unwrap();
         std::fs::create_dir_all(ini(&home).parent().unwrap()).unwrap();
         let pc = Pc::default();
-        write(&home, &pc, &[(def("frame_generation"), "off"), (def("frame_generator"), "fsr")], None).unwrap();
-        for choice in ["xess", ""] {
-            write(&home, &pc, &[(def("upscaler"), choice)], None).unwrap();
-            let seen = view(&home, &pc).unwrap();
-            for (key, value) in [("upscaler", choice), ("frame_generation", "off"), ("frame_generator", "fsr")] {
-                assert_eq!(seen.rows.iter().find(|r| r.id == key).unwrap().value, value, "{key}");
+        for (generation, generator) in [("off", "fsr"), ("2x", "xess")] {
+            write(&home, &pc, &[(def("frame_generation"), generation), (def("frame_generator"), generator)], None).unwrap();
+            for choice in ["fsr", "xess", ""] {
+                write(&home, &pc, &[(def("upscaler"), choice)], None).unwrap();
+                let seen = view(&home, &pc).unwrap();
+                for (key, value) in [("upscaler", choice), ("frame_generation", generation), ("frame_generator", generator)] {
+                    assert_eq!(seen.rows.iter().find(|r| r.id == key).unwrap().value, value, "{key}");
+                }
             }
         }
         std::fs::remove_dir_all(home.root).unwrap();

@@ -66,9 +66,16 @@ const drawn = (main) => main.querySelectorAll('[data-option]').map((el) => el.ge
   w.use('en');
   await w.go('nvidia');
   const row = (key) => w.main.querySelectorAll('[data-option]').find((el) => el.getAttribute('data-option') === key);
-  assert.ok(row('upscaler').textContent.includes('Intel XeSS SR'));
-  assert.ok(!row('frame_generator').textContent.includes('XeSS SR'));
-  const choices = [['frame_generation', 'off'], ['frame_generator', 'fsr'], ['upscaler', 'xess'], ['upscaler', '']];
+  // The generator's help mentions compatible upscalers. Check the choices, not the help.
+  const intelChoices = (key) => ['button', 'option'].flatMap((tag) => Array.from(row(key).querySelectorAll(tag), (el) => el.textContent))
+    .filter((label) => label.includes('XeSS'));
+  assert.deepEqual(intelChoices('upscaler'), ['Intel XeSS SR (libxess.dll)']);
+  assert.deepEqual(intelChoices('frame_generator'), ['Intel XeSS-FG (2×)']);
+  const choices = [
+    ['frame_generation', 'off'], ['frame_generator', 'fsr'], ['upscaler', 'xess'], ['upscaler', ''],
+    ['upscaler', 'fsr'], ['frame_generation', '2x'], ['frame_generator', 'xess'], ['upscaler', 'xess'],
+    ['frame_generation', 'off'], ['upscaler', ''], ['frame_generator', ''],
+  ];
   const expected = new Map();
   for (const [key, value] of choices) {
     const control = row(key);

@@ -202537,3 +202537,2375 @@ index 5248d3d58482f804416cc82b2ff7f2f393782053..8748d903372fdb44c15578a10f2933eb
  #[test]
  fn sdk_errors_are_not_success() {
      assert!(check("create", -1).is_err());
+From 2ecf1d9323dc777d6164b4c5d25ddc5e15b816db Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Tue, 29 Dec 2026 08:43:51 +0000
+Subject: [PATCH] Native: present through Intel XeSS-FG with XeLL on request
+
+Use the existing frame inputs and a separate HUD-free image for 2x generation. Match XeLL markers to ticks, pause on gaps and count only pairs confirmed by Intel. Keep automatic selection and the normal presentation path independent of the optional DLLs.
+
+Co-authored-by: Codex <codex@openai.com>
+---
+ locales/cs.json                               |   2 +-
+ locales/de.json                               |   2 +-
+ locales/en.json                               |   2 +-
+ locales/es.json                               |   2 +-
+ locales/fr.json                               |   2 +-
+ locales/it.json                               |   2 +-
+ locales/pl.json                               |   2 +-
+ locales/pt-BR.json                            |   2 +-
+ locales/ru.json                               |   2 +-
+ locales/tr.json                               |   2 +-
+ locales/zh-CN.json                            |   2 +-
+ locales/zh-TW.json                            |   2 +-
+ native/crates/suspect-game/src/settings.rs    |   2 +-
+ .../suspect-pc/src/panels/f1/base/settings.rs |   4 +-
+ .../crates/suspect-pc/src/render/generate.rs  |  33 +-
+ .../suspect-pc/src/render/generate_tests.rs   |  17 +-
+ native/crates/suspect-pc/src/render/mod.rs    |   1 +
+ native/crates/suspect-pc/src/render/reflex.rs |  26 +-
+ native/crates/suspect-pc/src/render/screen.rs |  90 ++-
+ .../suspect-pc/src/render/screen_generated.rs |   5 +-
+ .../suspect-pc/src/render/screen_tests.rs     |  54 +-
+ native/crates/suspect-pc/src/render/xefg.rs   | 674 ++++++++++++++++++
+ 22 files changed, 874 insertions(+), 56 deletions(-)
+ create mode 100644 native/crates/suspect-pc/src/render/xefg.rs
+
+diff --git a/locales/cs.json b/locales/cs.json
+index bcaa90f5278aa24b9a9872592cca911f46a40a5a..cad8793b8719011a8c9531ed77da6208762a4ff9 100644
+--- a/locales/cs.json
++++ b/locales/cs.json
+@@ -1244,7 +1244,7 @@
+         "setting.frame_generation.about.native": "Snímky vložené mezi snímky hry: s DLSS jeden až pět na každý (2× až 6×), podle možností karty; FSR vkládá jeden (2×). Vyžaduje škálování přes DLSS nebo FSR.",
+         "setting.frame_generation.label": "Generování snímků",
+         "setting.frame_generator.about": "Technologie, která vkládá snímky mezi snímky hry: NVIDIA DLSS, AMD FSR, MVFG, vlastní generování SUSPECT NATIVE (na každé kartě, až 6×) nebo DittoSR (frame_gen=1 v jeho souboru INI). Každou lze kombinovat s libovolnou technologií škálování.",
+-        "setting.frame_generator.about.native": "Technologie, která vkládá snímky mezi snímky hry: NVIDIA DLSS (RTX 40 a 50) nebo AMD FSR (2×, na každé kartě). XeSS v tomto programu žádné nevytváří: zvolte DLSS nebo FSR.",
++        "setting.frame_generator.about.native": "Vyberte NVIDIA DLSS, AMD FSR nebo Intel XeSS-FG (2×). XeSS-FG vyžaduje soubory libxess_fg.dll a libxell.dll vedle spustitelného souboru Native a škálování FSR nebo DLSS.",
+         "setting.frame_generator.label": "Typ generování snímků",
+         "setting.frame_rate.about": "Cílový počet snímků za sekundu určuje interval mezi snímky a nejmenší krok herního času.",
+         "setting.frame_rate.label": "Limit snímkové frekvence",
+diff --git a/locales/de.json b/locales/de.json
+index 350c637aa5111dad240e96ffcacd60b4eb9d509f..f325f0210cfd3e5db36f99e0c8cb5096f1f1edaf 100644
+--- a/locales/de.json
++++ b/locales/de.json
+@@ -1250,7 +1250,7 @@
+         "setting.frame_generation.about.native": "Zwischenbilder pro Frame des Spiels: mit DLSS eins bis fünf (2x bis 6x), so viele die Karte kann; FSR erzeugt eins (2x). Benötigt DLSS oder FSR als Upscaler.",
+         "setting.frame_generation.label": "Frame-Generierung",
+         "setting.frame_generator.about": "Erzeuger für Zwischenbilder: NVIDIA DLSS oder AMD FSR. Beide funktionieren mit jedem Upscaler.",
+-        "setting.frame_generator.about.native": "Erzeuger der Zwischenbilder: NVIDIA DLSS (RTX 40 und 50) oder AMD FSR (2x, auf jeder Karte). XeSS erzeugt in diesem Programm keine: DLSS oder FSR wählen.",
++        "setting.frame_generator.about.native": "NVIDIA DLSS, AMD FSR oder Intel XeSS-FG (2×). XeSS-FG erfordert libxess_fg.dll und libxell.dll neben der ausführbaren Native-Datei sowie FSR- oder DLSS-Upscaling.",
+         "setting.frame_generator.label": "Frame-Gen-Typ",
+         "setting.frame_rate.about": "Angestrebte Bilder pro Sekunde: setzt das Frame-Intervall und den kleinsten Spielzeitschritt.",
+         "setting.frame_rate.label": "FPS-Limit",
+diff --git a/locales/en.json b/locales/en.json
+index 26544633cf4d2db004f7884262ddd44e9251d2f4..43e73371cff1dfdf9543acd9aae4143edd9c70fa 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -1293,7 +1293,7 @@
+         "setting.frame_generation.about.native": "Pictures generated between the game's frames: with DLSS one to five to each (2x to 6x), as many as the card can; FSR makes one (2x). Needs DLSS or FSR as the upscaler.",
+         "setting.frame_generation.label": "Frame generation",
+         "setting.frame_generator.about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, MVFG, the layer's own (any card, up to 6x), or DittoSR's (its ini's frame_gen=1). Each works with each upscaler.",
+-        "setting.frame_generator.about.native": "What generates the pictures between the game's frames: NVIDIA's DLSS (RTX 40 and 50) or AMD's FSR (2x, on any card). XeSS makes none in this program: choose DLSS or FSR.",
++        "setting.frame_generator.about.native": "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR or DLSS upscaling.",
+         "setting.frame_generator.label": "Frame gen type",
+         "setting.frame_rate.about": "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+         "setting.frame_rate.label": "Frame rate cap",
+diff --git a/locales/es.json b/locales/es.json
+index 4636b8c731fcefd99e1d37b9a2ad0e762e37380e..2ced77129777df77572c45c7f783ad3d93ea3e90 100644
+--- a/locales/es.json
++++ b/locales/es.json
+@@ -1248,7 +1248,7 @@
+         "setting.frame_generation.about.native": "Fotogramas generados entre los del juego: con DLSS, de uno a cinco por cada uno (de 2× a 6×), según lo que permita la tarjeta; FSR genera uno (2×). Requiere DLSS o FSR como escalador.",
+         "setting.frame_generation.label": "Generación de fotogramas",
+         "setting.frame_generator.about": "Elige DLSS de NVIDIA, FSR de AMD, MVFG de SUSPECT NATIVE (hasta 6× en cualquier GPU) o DittoSR (con frame_gen=1 en su archivo .ini). Puedes combinar cualquier generador con cualquier escalador compatible.",
+-        "setting.frame_generator.about.native": "Qué genera los fotogramas entre los del juego: DLSS de NVIDIA (RTX 40 y 50) o FSR de AMD (2×, en cualquier tarjeta). XeSS no genera ninguno en este programa: elige DLSS o FSR.",
++        "setting.frame_generator.about.native": "Elige NVIDIA DLSS, AMD FSR o Intel XeSS-FG (2×). XeSS-FG requiere libxess_fg.dll y libxell.dll junto al ejecutable de Native y escalado con FSR o DLSS.",
+         "setting.frame_generator.label": "Tipo de frame gen",
+         "setting.frame_rate.about": "Fotogramas por segundo que busca el juego: el intervalo que pide y el paso mínimo de su reloj.",
+         "setting.frame_rate.label": "Límite de fotogramas",
+diff --git a/locales/fr.json b/locales/fr.json
+index f0cd24bd92513e83ecd2d9fc9cbf8046fea48f3c..4cb13871be8ec56ea0ec903224eb235f95a0cefe 100644
+--- a/locales/fr.json
++++ b/locales/fr.json
+@@ -1250,7 +1250,7 @@
+         "setting.frame_generation.about.native": "Images générées entre celles du jeu : avec DLSS, une à cinq pour chacune (2x à 6x), selon ce que permet la carte ; FSR en génère une (2x). Nécessite DLSS ou FSR comme upscaler.",
+         "setting.frame_generation.label": "Génération d'images",
+         "setting.frame_generator.about": "Générateur d'images intermédiaires : NVIDIA DLSS ou AMD FSR. Compatible avec les deux upscalers.",
+-        "setting.frame_generator.about.native": "Ce qui génère les images entre celles du jeu : NVIDIA DLSS (RTX 40 et 50) ou AMD FSR (2x, sur toutes les cartes). XeSS n'en génère aucune dans ce programme : choisissez DLSS ou FSR.",
++        "setting.frame_generator.about.native": "Choisissez NVIDIA DLSS, AMD FSR ou Intel XeSS-FG (2×). XeSS-FG nécessite libxess_fg.dll et libxell.dll à côté de l’exécutable Native et une mise à l’échelle FSR ou DLSS.",
+         "setting.frame_generator.label": "Type de frame gen",
+         "setting.frame_rate.about": "Images par seconde visées : définit l'intervalle d'image et le pas minimal de l'horloge du jeu.",
+         "setting.frame_rate.label": "Limite d'IPS",
+diff --git a/locales/it.json b/locales/it.json
+index 0c05ffddcce2025dbad08cfa7c66abc26271e275..dd37ebc76755a88ccdb8987b9fd71e84c297c3df 100644
+--- a/locales/it.json
++++ b/locales/it.json
+@@ -1247,7 +1247,7 @@
+         "setting.frame_generation.about.native": "Immagini generate tra i frame del gioco: con DLSS da una a cinque per ognuno (da 2x a 6x), quante ne consente la scheda; FSR ne fa una (2x). Richiede DLSS o FSR come upscaler.",
+         "setting.frame_generation.label": "Generazione di frame",
+         "setting.frame_generator.about": "Cosa genera le immagini tra i frame del gioco: la generazione di frame NVIDIA DLSS, quella di AMD FSR, MVFG, quella del layer (qualsiasi scheda, fino a 6x) o quella di DittoSR (frame_gen=1 nel suo ini). Ognuna funziona con ogni upscaler.",
+-        "setting.frame_generator.about.native": "Cosa genera le immagini tra i frame del gioco: NVIDIA DLSS (RTX 40 e 50) o AMD FSR (2x, su qualsiasi scheda). XeSS non ne genera in questo programma: scegli DLSS o FSR.",
++        "setting.frame_generator.about.native": "Scegli NVIDIA DLSS, AMD FSR o Intel XeSS-FG (2×). XeSS-FG richiede libxess_fg.dll e libxell.dll accanto all’eseguibile di Native e l’upscaling FSR o DLSS.",
+         "setting.frame_generator.label": "Tipo di frame gen",
+         "setting.frame_rate.about": "Frame al secondo a cui punta il gioco: l'intervallo tra i frame che richiede e il passo minimo del suo orologio di gioco.",
+         "setting.frame_rate.label": "Limite di frame rate",
+diff --git a/locales/pl.json b/locales/pl.json
+index 0ead10b7b3a394b584a12787a70b6f201422cdaf..ba848eab52c39a7666a4c612eb8c9eb44809e26c 100644
+--- a/locales/pl.json
++++ b/locales/pl.json
+@@ -1246,7 +1246,7 @@
+         "setting.frame_generation.about.native": "Klatki generowane między klatkami gry: z DLSS od jednej do pięciu na każdą (2x do 6x), zależnie od karty; FSR generuje jedną (2x). Wymaga DLSS lub FSR jako skalera.",
+         "setting.frame_generation.label": "Generowanie klatek",
+         "setting.frame_generator.about": "Co generuje klatki między klatkami gry: generowanie klatek NVIDIA DLSS, AMD FSR, MVFG, własne generowanie warstwy (dowolna karta, do 6x) lub DittoSR (frame_gen=1 w jego pliku ini). Każde działa z każdym skalerem.",
+-        "setting.frame_generator.about.native": "Co generuje klatki między klatkami gry: NVIDIA DLSS (RTX 40 i 50) lub AMD FSR (2x, na każdej karcie). XeSS w tym programie nie generuje żadnych: wybierz DLSS lub FSR.",
++        "setting.frame_generator.about.native": "Wybierz NVIDIA DLSS, AMD FSR lub Intel XeSS-FG (2×). XeSS-FG wymaga plików libxess_fg.dll i libxell.dll obok pliku wykonywalnego Native oraz skalowania FSR lub DLSS.",
+         "setting.frame_generator.label": "Typ frame gen",
+         "setting.frame_rate.about": "Docelowa liczba klatek na sekundę gry: ustala żądany interwał klatki i najmniejszy krok zegara gry.",
+         "setting.frame_rate.label": "Limit klatek",
+diff --git a/locales/pt-BR.json b/locales/pt-BR.json
+index 1c83c2cad4267952626717467d4b592f2e4f38a1..1ad4c1895bcb098c30efe749f8e448ac46f5dbb4 100644
+--- a/locales/pt-BR.json
++++ b/locales/pt-BR.json
+@@ -1246,7 +1246,7 @@
+         "setting.frame_generation.about.native": "Quadros gerados entre os quadros do jogo: com DLSS, de um a cinco para cada um (2x a 6x), conforme a placa permite; o FSR gera um (2x). Requer DLSS ou FSR como upscaler.",
+         "setting.frame_generation.label": "Geração de quadros",
+         "setting.frame_generator.about": "O que gera os quadros entre os quadros do jogo: geração de quadros NVIDIA DLSS ou AMD FSR. Ambas funcionam com qualquer upscaler.",
+-        "setting.frame_generator.about.native": "O que gera os quadros entre os quadros do jogo: NVIDIA DLSS (RTX 40 e 50) ou AMD FSR (2x, em qualquer placa). O XeSS não gera nenhum neste programa: escolha DLSS ou FSR.",
++        "setting.frame_generator.about.native": "Escolha NVIDIA DLSS, AMD FSR ou Intel XeSS-FG (2×). O XeSS-FG exige libxess_fg.dll e libxell.dll junto ao executável do Native e escalonamento com FSR ou DLSS.",
+         "setting.frame_generator.label": "Tipo de geração de quadros",
+         "setting.frame_rate.about": "Quadros por segundo que o jogo pretende atingir: o intervalo de quadros solicitado e o menor incremento do relógio do jogo.",
+         "setting.frame_rate.label": "Limite de quadros",
+diff --git a/locales/ru.json b/locales/ru.json
+index ced23a569acd788c6d1d205363fc19ec76c5df3c..8aad57c6724d170b603422b88b9ba80216f2438b 100644
+--- a/locales/ru.json
++++ b/locales/ru.json
+@@ -1244,7 +1244,7 @@
+     "setting.frame_generation.about.native": "Дополнительные кадры между кадрами игры: с DLSS от 1 до 5 на каждый (от 2x до 6x), сколько позволяет видеокарта; FSR делает 1 (2x). Требуется апскейлер DLSS или FSR.",
+     "setting.frame_generation.label": "Генерация кадров",
+     "setting.frame_generator.about": "Чем генерировать кадры: NVIDIA DLSS FG, AMD FSR, MVFG (встроенный, любая карта, до 6x) или DittoSR (frame_gen=1 в ini). Работает с любым апскейлером.",
+-    "setting.frame_generator.about.native": "Чем генерировать кадры: NVIDIA DLSS (RTX 40 и 50) или AMD FSR (2x, на любой карте). XeSS в этой программе кадров не создаёт: выберите DLSS или FSR.",
++    "setting.frame_generator.about.native": "Выберите NVIDIA DLSS, AMD FSR или Intel XeSS-FG (2×). Для XeSS-FG нужны libxess_fg.dll и libxell.dll рядом с исполняемым файлом Native и масштабирование FSR или DLSS.",
+     "setting.frame_generator.label": "Тип генерации кадров",
+     "setting.frame_rate.about": "Целевой лимит кадров в секунду: задаёт интервал кадра и минимальный шаг игрового таймера.",
+     "setting.frame_rate.label": "Ограничение частоты кадров",
+diff --git a/locales/tr.json b/locales/tr.json
+index e863a9d5ee612d7da1e800c510549bd1f267d009..a6c656c6feb5b5e563f334a32e48fde99853dbfe 100644
+--- a/locales/tr.json
++++ b/locales/tr.json
+@@ -1247,7 +1247,7 @@
+         "setting.frame_generation.about.native": "Oyunun kareleri arasına eklenen kareler: DLSS ile her kareye 1 ila 5 (2x–6x), kartın izin verdiği kadar; FSR 1 kare üretir (2x). Ölçekleyici olarak DLSS veya FSR gerekir.",
+         "setting.frame_generation.label": "Kare üretimi",
+         "setting.frame_generator.about": "Ara kare üreteci: NVIDIA DLSS veya AMD FSR. Her iki ölçekleyiciyle de çalışır.",
+-        "setting.frame_generator.about.native": "Ara kareleri üreten teknoloji: NVIDIA DLSS (RTX 40 ve 50) veya AMD FSR (2x, her kartta). XeSS bu programda kare üretmez: DLSS veya FSR seçin.",
++        "setting.frame_generator.about.native": "NVIDIA DLSS, AMD FSR veya Intel XeSS-FG (2×) seçin. XeSS-FG için Native çalıştırılabilir dosyasının yanında libxess_fg.dll ve libxell.dll bulunmalı ve FSR veya DLSS ile ölçekleme kullanılmalıdır.",
+         "setting.frame_generator.label": "Kare oluşturma türü",
+         "setting.frame_rate.about": "Oyunun hedeflediği saniyedeki kare sayısı: kare aralığını ve saat adımını belirler.",
+         "setting.frame_rate.label": "Kare hızı sınırı",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index d624d9b0f93b114657ffba2578bda8c57e0fd7e0..b4b79565df801faa7504ec2ee37254a817aab1f9 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -1250,7 +1250,7 @@
+         "setting.frame_generation.about.native": "在游戏帧之间生成的画面：DLSS 每帧生成 1 到 5 帧（2x 到 6x），取决于显卡；FSR 生成 1 帧（2x）。需使用 DLSS 或 FSR 超分。",
+         "setting.frame_generation.label": "帧生成",
+         "setting.frame_generator.about": "选择生成中间帧的技术：NVIDIA DLSS 帧生成或 AMD FSR。两者可与任意超分搭配。",
+-        "setting.frame_generator.about.native": "生成中间帧的技术：NVIDIA DLSS（RTX 40 和 50）或 AMD FSR（2x，任何显卡）。XeSS 在本程序中不生成帧：请选择 DLSS 或 FSR。",
++        "setting.frame_generator.about.native": "选择 NVIDIA DLSS、AMD FSR 或 Intel XeSS-FG（2×）。使用 XeSS-FG 时，请将 libxess_fg.dll 和 libxell.dll 放在 Native 可执行文件所在的目录，并启用 FSR 或 DLSS 超分辨率。",
+         "setting.frame_generator.label": "帧生成类型",
+         "setting.frame_rate.about": "游戏目标每秒帧数：决定请求的帧间隔与游戏时钟最小步长。",
+         "setting.frame_rate.label": "帧率上限",
+diff --git a/locales/zh-TW.json b/locales/zh-TW.json
+index ce08186d49d29acb374e5bd3127f44074c0e8b3b..99c12ff3b1f708945bc04c185a91e5f84b7bef00 100644
+--- a/locales/zh-TW.json
++++ b/locales/zh-TW.json
+@@ -1249,7 +1249,7 @@
+         "setting.frame_generation.about.native": "在遊戲畫格之間生成的畫面：DLSS 每格生成 1 到 5 格（2x 到 6x），視顯示卡而定；FSR 生成 1 格（2x）。需使用 DLSS 或 FSR 超分。",
+         "setting.frame_generation.label": "幀生成",
+         "setting.frame_generator.about": "選擇生成中間幀的技術：NVIDIA DLSS 幀生成或 AMD FSR。兩者可與任意超分搭配。",
+-        "setting.frame_generator.about.native": "生成中間畫格的技術：NVIDIA DLSS（RTX 40 和 50）或 AMD FSR（2x，任何顯示卡）。XeSS 在本程式中不生成畫格：請選擇 DLSS 或 FSR。",
++        "setting.frame_generator.about.native": "選擇 NVIDIA DLSS、AMD FSR 或 Intel XeSS-FG（2×）。使用 XeSS-FG 時，請將 libxess_fg.dll 和 libxell.dll 放在 Native 執行檔所在的資料夾，並啟用 FSR 或 DLSS 超解析度。",
+         "setting.frame_generator.label": "畫格生成類型",
+         "setting.frame_rate.about": "遊戲目標每秒幀數：決定請求的幀間隔與遊戲時鐘最小步長。",
+         "setting.frame_rate.label": "幀率上限",
+diff --git a/native/crates/suspect-game/src/settings.rs b/native/crates/suspect-game/src/settings.rs
+index f7ab8d04629957dd8c3302fb6d156ba53d4febb1..1f22d8500491852e92aadd6fb63290941afdc4a6 100644
+--- a/native/crates/suspect-game/src/settings.rs
++++ b/native/crates/suspect-game/src/settings.rs
+@@ -951,7 +951,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "frame_generator",
+         page: Page::Picture,
+         label: "Frame generator",
+-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker) or AMD FSR (2x on any card). XeSS is not in this program: it makes none.",
++        about: "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR or DLSS upscaling.",
+         target: Target::FrameGenerator,
+         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+         when: When::Now,
+diff --git a/native/crates/suspect-pc/src/panels/f1/base/settings.rs b/native/crates/suspect-pc/src/panels/f1/base/settings.rs
+index 7a59730c3762d9bfb42e5f2794d81047d4b30fb8..2b5441449ad2a347f98ffd46963688f9c7f2797c 100644
+--- a/native/crates/suspect-pc/src/panels/f1/base/settings.rs
++++ b/native/crates/suspect-pc/src/panels/f1/base/settings.rs
+@@ -570,9 +570,9 @@ const SUSPECTS: &[Setting] = &[
+         key: "frame_generator",
+         page: Page::Picture,
+         label: "Frame generator",
+-        about: "What generates the pictures between the game's frames: NVIDIA's DLSS (RTX 40 and 50) or AMD's FSR (2x, on any card). XeSS makes none in this program: choose DLSS or FSR.",
++        about: "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR or DLSS upscaling.",
+         target: Target::FrameGenerator,
+-        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("mvfg", 3.0), c("ditto", 4.0)],
++        choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+         when: When::Now,
+         env: Some("SUSPECT_NATIVE_FRAME_GENERATOR"),
+     },
+diff --git a/native/crates/suspect-pc/src/render/generate.rs b/native/crates/suspect-pc/src/render/generate.rs
+index 40a0f8b5d003b8974ca998b62d85602ebb6fe98b..4f8352b60e7b841153b7d7f988c7d1adeed8b457 100644
+--- a/native/crates/suspect-pc/src/render/generate.rs
++++ b/native/crates/suspect-pc/src/render/generate.rs
+@@ -4,9 +4,8 @@
+ //! the screen and may write again before that is shown, so they are copied there ([`copied`]); its camera, read at the same place ([`camera`]); and
+ //! the picture itself, at the present (`screen_generated.rs`). The engine records the next frame while this one is still to be shown: what was
+ //! gathered waits until the list it belongs to goes to the card ([`ran`]), which the thread that shows frames does. From Darner's `dlssfg.rs`
+-//! (GPL-3.0-or-later). There are two generators: NVIDIA's, by way of us ([`super::dlssg`]) or of Streamline ([`super::streamline`]), and AMD's
+-//! ([`super::fsr::generated`]). Ours and AMD's take what is gathered here, whoever made the engine's picture as large as the screen, as long as that was
+-//! one of ours and not the engine's own.
++//! (GPL-3.0-or-later). NVIDIA's library runs by way of us ([`super::dlssg`]) or Streamline ([`super::streamline`]). AMD's
++//! ([`super::fsr::generated`]) and Intel's ([`super::xefg`]) use the same inputs. The game's own upscaler does not supply them.
+ use std::collections::VecDeque;
+ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+@@ -34,17 +33,17 @@ fn held<T>(lock: &'static Mutex<T>) -> MutexGuard<'static, T> {
+ pub(super) enum Generator {
+     Dlss,
+     Fsr,
+-    /// Another one the settings know and that is not here yet.
+-    Later(&'static str),
++    /// Opt-in only. Intel's proxy owns presentation and reports the actual count.
++    Xess,
+ }
+
+ impl Generator {
+-    /// Its place among those that are here.
++    /// Its place among the generators considered for automatic selection.
+     fn place(self) -> Option<usize> {
+         match self {
+             Generator::Dlss => Some(0),
+             Generator::Fsr => Some(1),
+-            Generator::Later(_) => None,
++            Generator::Xess => None,
+         }
+     }
+ }
+@@ -54,7 +53,7 @@ impl std::fmt::Display for Generator {
+         f.write_str(match self {
+             Generator::Dlss => "DLSS",
+             Generator::Fsr => "FSR",
+-            Generator::Later(name) => name,
++            Generator::Xess => "XeSS",
+         })
+     }
+ }
+@@ -84,7 +83,7 @@ fn chosen(who: u32, can: [bool; 2]) -> Generator {
+     match who {
+         1 => Generator::Dlss,
+         2 => Generator::Fsr,
+-        3 => Generator::Later("XeSS"),
++        3 => Generator::Xess,
+         _ if !can[0] && can[1] => Generator::Fsr,
+         _ => Generator::Dlss,
+     }
+@@ -121,6 +120,8 @@ pub(super) fn give_up(who: Generator, why: String) {
+     tracing::warn!("frame generation: {who}'s is given up until the next start: {why}");
+     if let Some(i) = who.place() {
+         let _ = GAVE_UP[i].set(why);
++    } else {
++        super::xefg::refuse(why);
+     }
+ }
+
+@@ -148,6 +149,9 @@ pub(crate) fn status() -> String {
+         return does;
+     }
+     let (stands, refused) = (stands(), REFUSED.load(Relaxed));
++    if stands.1 == Generator::Xess && matches!(stands.2, Ok(1..)) && !super::xefg::generated() {
++        return "XeSS-FG: waiting for an interpolated frame".into();
++    }
+     let aside = if stands.1 == Generator::Dlss && missing(&stands, refused) { super::streamline::stood_aside() } else { None };
+     with_aside(told(&stands, refused, super::mfg::is_left_off()), aside)
+ }
+@@ -217,7 +221,12 @@ pub(super) fn wanted() -> Result<u32, String> {
+
+ /// So many are made to each frame by now, whoever makes them.
+ pub(super) fn to_a_frame() -> u32 {
+-    if super::streamline::live() { super::streamline::generated() } else { wanted().unwrap_or(0) }
++    if super::streamline::live() { return super::streamline::generated(); }
++    let (_, who, wanted) = stands();
++    match (who, wanted) {
++        (Generator::Xess, Ok(1..)) => u32::from(super::xefg::generated()),
++        (_, each) => each.unwrap_or(0),
++    }
+ }
+
+ /// ("Force 3x": what is 2x becomes 3x where the card makes so many.)
+@@ -239,7 +248,7 @@ fn allowed(count: u32, who: Generator, number: u32, answers: &[Result<u32, Strin
+     if count == 0 {
+         return Ok(0);
+     }
+-    let Some(i) = who.place() else { return Err(format!("{who}'s is not in Native yet. Choose DLSS or FSR")) };
++    let Some(i) = who.place() else { return super::xefg::available() };
+     match (&answers[i], answers) {
+         (Ok(most), _) => Ok(count.min(*most)),
+         // (Nobody was named, and neither can.)
+@@ -409,6 +418,7 @@ static LEFT: Mutex<Vec<(Instant, Arc<Copies>)>> = Mutex::new(Vec::new());
+ pub(super) enum Lie {
+     Home,
+     CopiedInto,
++    CopiedFrom,
+     Read,
+     Written,
+ }
+@@ -417,6 +427,7 @@ impl Lie {
+     fn api(self) -> (D3D12_BARRIER_SYNC, D3D12_BARRIER_ACCESS, D3D12_BARRIER_LAYOUT) {
+         match self {
+             Lie::Home => (D3D12_BARRIER_SYNC_ALL, D3D12_BARRIER_ACCESS_COMMON, D3D12_BARRIER_LAYOUT_COMMON),
++            Lie::CopiedFrom => (D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_SOURCE, D3D12_BARRIER_LAYOUT_COPY_SOURCE),
+             Lie::CopiedInto => (D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_DEST, D3D12_BARRIER_LAYOUT_COPY_DEST),
+             Lie::Read => (D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_ACCESS_SHADER_RESOURCE, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE),
+             Lie::Written => (D3D12_BARRIER_SYNC_COMPUTE_SHADING, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS, D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS),
+diff --git a/native/crates/suspect-pc/src/render/generate_tests.rs b/native/crates/suspect-pc/src/render/generate_tests.rs
+index d1463c3528d479efab14b6b5b5bcaf053f59034f..3cf8bd5fd23edbf02306fcbb36973847d6edd210 100644
+--- a/native/crates/suspect-pc/src/render/generate_tests.rs
++++ b/native/crates/suspect-pc/src/render/generate_tests.rs
+@@ -97,7 +97,20 @@ fn what_is_asked_for_is_what_the_card_offers_at_the_most() {
+     assert_eq!(allowed(1, Generator::Dlss, 1, &neither), none("DLSS: an old card"));
+     assert_eq!(allowed(1, Generator::Fsr, 2, &neither), none("FSR: no library"));
+     assert_eq!(allowed(1, Generator::Dlss, 0, &neither), none("DLSS: an old card; FSR: no library"));
+-    assert!(allowed(1, Generator::Later("XeSS"), 3, &[Ok(3), Ok(1)]).is_err());
++    assert_eq!(allowed(0, Generator::Xess, 3, &[Ok(3), Ok(1)]), Ok(0));
++}
++
++#[test]
++fn xess_takes_the_window_only_when_named_and_reports_its_own_missing_files() {
++    let named = chosen(3, [true, true]);
++    assert_eq!(named.to_string(), "XeSS");
++    let result = allowed(1, named, 3, &[Ok(1), Ok(1)]);
++    if !std::env::current_exe().unwrap().with_file_name("libxess_fg.dll").is_file() {
++        assert!(result.unwrap_err().contains("libxess_fg.dll"));
++    } else {
++        assert_eq!(result, allowed(MOST, named, 3, &[Err("not DLSS".into()), Err("not FSR".into())]));
++    }
++    assert_eq!(allowed(0, named, 3, &[Ok(1), Ok(1)]), Ok(0));
+ }
+
+ #[test]
+@@ -106,7 +119,7 @@ fn whoever_can_does_it_unless_one_is_named() {
+     use Generator::{Dlss, Fsr};
+     assert_eq!(who(0), [Dlss, Dlss, Fsr, Dlss]);
+     assert_eq!((who(1), who(2)), ([Dlss; 4], [Fsr; 4]));
+-    assert_eq!(who(3), [Generator::Later("XeSS"); 4]);
++    assert_eq!(who(3), [Generator::Xess; 4]);
+ }
+
+ #[test]
+diff --git a/native/crates/suspect-pc/src/render/mod.rs b/native/crates/suspect-pc/src/render/mod.rs
+index f0bc24ac4e1ef3ed9ad5568011aec80556d6e6ba..d27861e7d8a4b1e08c1097ec201f966dcd21b5cb 100644
+--- a/native/crates/suspect-pc/src/render/mod.rs
++++ b/native/crates/suspect-pc/src/render/mod.rs
+@@ -137,6 +137,7 @@ mod turns;
+ pub(crate) mod views;
+ mod vkd3d;
+ pub(crate) mod warp;
++mod xefg;
+ mod without;
+ mod work;
+ mod workers;
+diff --git a/native/crates/suspect-pc/src/render/reflex.rs b/native/crates/suspect-pc/src/render/reflex.rs
+index 426096f93c7a3e60cb06599e4634d2bfed96c937..775923fe84a17be1d4dd0cceb9254921a4e80255 100644
+--- a/native/crates/suspect-pc/src/render/reflex.rs
++++ b/native/crates/suspect-pc/src/render/reflex.rs
+@@ -91,6 +91,7 @@ static API: OnceLock<Result<Api, String>> = OnceLock::new();
+ /// Who holds the threads and is told of the frames: the driver itself, Streamline in front of it, or AMD's driver, which hears of no frames.
+ #[derive(Clone, Copy)]
+ enum Way {
++    Intel,
+     Driver(&'static Api),
+     Streamline,
+     Radeon(&'static antilag::Api),
+@@ -156,6 +157,10 @@ fn boosted(mode: u8, ours: bool) -> bool {
+ }
+
+ fn api() -> Option<Way> {
++    if super::xefg::live() {
++        if GIVEN.load(Acquire) != OFF { give(OFF); }
++        return Some(Way::Intel);
++    }
+     let wanted = waited(meant(WANTED.load(Relaxed), streamline::needs_reflex()), GENERATES.load(Relaxed));
+     if GIVEN.load(Acquire) != wanted {
+         give(wanted);
+@@ -350,6 +355,7 @@ pub(crate) fn holds() -> Option<f32> {
+
+ fn mark(way: Way, frame: u64, kind: Kind) {
+     let answer = match way {
++        Way::Intel => super::xefg::marker(frame, Some(kind as u32)),
+         Way::Streamline => streamline::mark(frame, kind as u32),
+         Way::Radeon(_) => 0,
+         Way::Driver(api) => {
+@@ -366,6 +372,10 @@ fn tick_begins() {
+     let began = Instant::now();
+     let (answer, frame) = match api {
+         // (Its sleep is told which frame it is for.)
++        Way::Intel => {
++            let frame = number();
++            (super::xefg::marker(frame, None), frame)
++        }
+         Way::Streamline => {
+             let frame = number();
+             (streamline::reflex_sleep(frame), frame)
+@@ -414,6 +424,20 @@ pub(super) fn submit_begin() {
+     mark(api, frame, Kind::SubmitStart);
+ }
+
++/// A present without a corresponding simulation tick cannot be tagged for XeLL.
++pub(super) fn ticked_submission() -> Option<u32> {
++    submitting().current.and_then(|(id, ticked)| ticked.then_some(id as u32))
++}
++
++#[cfg(test)]
++pub(super) fn test_submission() {
++    tick_begins();
++    frame_built();
++    tick_ends();
++    submitting().post(BUILT.swap(0, Relaxed));
++    submit_begin();
++}
++
+ /// Right before the window's present: the frame's number for [`present_end`] (0: the mode is off).
+ pub(super) fn present_begin() -> u64 {
+     let Some(api) = api() else { return 0 };
+@@ -465,7 +489,7 @@ extern "system" fn posting(token: u64) -> u64 {
+     let original: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(POSTING.load(Acquire)) };
+     super::upscaler::frame_begins();
+     let built = BUILT.swap(0, Relaxed);
+-    if token == 0 && ACTIVE.load(Relaxed) {
++    if token == 0 && (ACTIVE.load(Relaxed) || super::xefg::live()) {
+         lead::drawn(built);
+         submitting().post(built);
+     }
+diff --git a/native/crates/suspect-pc/src/render/screen.rs b/native/crates/suspect-pc/src/render/screen.rs
+index 26b4f29a81470b28d0ecacd244ea43de0f10f68f..976acae8a7f6f6b6fd3a1dc7710e3bce93c20057 100644
+--- a/native/crates/suspect-pc/src/render/screen.rs
++++ b/native/crates/suspect-pc/src/render/screen.rs
+@@ -26,7 +26,7 @@ use super::laid::Wanted;
+ use super::slow::{self, On};
+ use super::submit::lock;
+ use super::textures::{Tex, Textures};
+-use super::{frames, generate, hdr, pictures, reflex, refresh, streamline, warp};
++use super::{frames, generate, hdr, pictures, reflex, refresh, streamline, warp, xefg};
+ use crate::d3d::err;
+ use crate::panels::Pane;
+ use crate::system::{self, window};
+@@ -250,13 +250,13 @@ impl State {
+             self.let_go();
+             self.plain = None;
+         }
+-        self.has_front()?;
++        let ask_intel = self.has_front()?;
+         let window = match &self.chain {
+             Some(chain) => chain.window,
+             None => {
+                 let window = (self.window)(meant).ok_or("there is no window")?;
+                 window::shows(meant);
+-                self.chain = Some(Chain::new(&self.device, self.front.as_ref().map_or(&self.queue, |f| &f.queue), window, size, shown)?);
++                self.chain = Some(Chain::new(&self.device, self.front.as_ref().map_or(&self.queue, |f| &f.queue), window, size, shown, ask_intel)?);
+                 window
+             }
+         };
+@@ -275,6 +275,7 @@ impl State {
+                 streamline::off();
+             }
+             if let Err(why) = chain.change(&self.device, size, shown) {
++                if chain.intel.is_some() { generate::give_up(generate::Generator::Xess, why.clone()); }
+                 if chain.through {
+                     streamline::retire(why.clone());
+                 }
+@@ -283,6 +284,7 @@ impl State {
+         }
+         // (Streamline makes them at the present, or we do, never both.)
+         let through = self.chain.as_ref().is_some_and(|c| c.through);
++        let intel = self.chain.as_ref().is_some_and(|c| c.intel.is_some());
+         let panes = (self.over)(size);
+         let engines = Engines { picture: &picture, bright: planes[under].colours == BRIGHT, over: over.as_ref(), size: picture_is, canvas, format, panes: &panes };
+         if !through && self.generates(&engines, self.shots.wants(frame))? {
+@@ -293,12 +295,16 @@ impl State {
+         }
+         self.catch_up()?;
+         let gathers = through && self.gathers();
+-        let inputs = if gathers { generate::take() } else { None };
++        let inputs = if intel {
++            generate::take().filter(|_| generate::wanted() == Ok(1) && !self.shots.wants(frame) && canvas.picture == size)
++        } else if gathers { generate::take() } else { None };
+         // (Apart from it, if there is something apart.)
+-        let apart = inputs.is_some() && (over.is_some() || !panes.is_empty());
++        let apart = inputs.is_some() && (intel || over.is_some() || !panes.is_empty());
+         // (A frame is not to be lost for it.)
+-        let plain = apart.then(|| self.plain(size, shown).map_err(streamline::retire).ok()).flatten();
+-        let chain = self.chain.as_ref().ok_or("there is no window")?;
++        let plain = apart.then(|| self.plain(size, shown).map_err(|why| {
++            if intel { generate::give_up(generate::Generator::Xess, why); } else { streamline::retire(why); }
++        }).ok()).flatten();
++        let chain = self.chain.as_mut().ok_or("there is no window")?;
+         // (By the window's own queue, if there is one: behind what the engine drew until now, and before what it draws next, maybe into the same pictures.)
+         if let Some(front) = &self.front {
+             let n = self.air.mark(&self.queue)?;
+@@ -334,7 +340,7 @@ impl State {
+                     field = Some(said);
+                     texture
+                 })
+-            } else if self.generated.on() {
++            } else if intel || self.generated.on() {
+                 None
+             } else {
+                 self.warp.shows(&self.device, &list, warp::Picture { texture, size: picture_is, format: format_of_it }, &mut flight.keeps)
+@@ -373,6 +379,10 @@ impl State {
+             barrier(&list, buffer, now, Use::Shown);
+             read
+         };
++        let prepared = if let Some(context) = &mut chain.intel {
++            if let Some(input) = &inputs { flight.keeps.push(Box::new(input.copies.clone())); }
++            context.prepare(&list, reflex::ticked_submission(), inputs.as_ref(), plain.as_ref().map(|p| &p.0), size)
++        } else { Ok(()) };
+         flight.pictures.push(picture);
+         self.covered += u64::from(over.is_some());
+         flight.pictures.extend(over.map(|(t, ..)| t));
+@@ -386,20 +396,34 @@ impl State {
+         if let Some(front) = &self.front {
+             front.air.before(&self.queue, front.air.n)?;
+         }
++        if let Err(why) = prepared {
++            generate::give_up(generate::Generator::Xess, why.clone());
++            return Err(why);
++        }
+         let marked = reflex::present_begin();
+         if through {
+             let plain = plain.as_ref().map(|p| &p.0);
+             streamline::before_present(&streamline::Shows { frame: marked, size, inputs: inputs.as_ref(), plain, field: field.as_ref(), canvas });
+         }
+         // (Who sees to the times of generated pictures wants no wait here.)
+-        let done = chain.present(if through { streamline::on() } else { self.generated.on() });
++        let paced = match &mut chain.intel {
++            Some(context) => context.present_id(marked),
++            None => Ok(if through { streamline::on() } else { self.generated.on() }),
++        };
++        let done = paced.and_then(|paced| chain.present(paced));
+         reflex::present_end(marked);
+         if through && let Err(why) = &done {
+             streamline::retire(why.clone());
+         }
++        if intel && let Err(why) = &done { generate::give_up(generate::Generator::Xess, why.clone()); }
+         super::lead::whole(marked);
+         done?;
+-        let between = if through { streamline::after_present() } else { 0 };
++        let between = if through { streamline::after_present() } else if let Some(context) = &mut chain.intel {
++            if chain.answered.get() == 0 { context.after_present() } else {
++                if let Err(why) = context.pause() { generate::give_up(generate::Generator::Xess, why); }
++                0
++            }
++        } else { 0 };
+         (0..between).for_each(|_| frames::given(true));
+         frames::given(false);
+         self.shown += 1;
+@@ -419,6 +443,7 @@ impl State {
+     fn let_go(&mut self) {
+         let Some(mut chain) = self.chain.take() else { return };
+         chain.targets.clear();
++        if chain.intel.is_some() { return; }
+         // (Programs that draw into the window's buffers, as overlays do, hold them until these change their size, and hold them for good if they
+         // never do.)
+         // SAFETY: nobody of ours has a buffer any more.
+@@ -428,12 +453,14 @@ impl State {
+     }
+
+     /// The window has a queue of its own for as long as we make pictures. Its buffers belong to one queue, so they are made anew when that changes.
+-    fn has_front(&mut self) -> Result<(), String> {
++    fn has_front(&mut self) -> Result<bool, String> {
+         let through = self.chain.as_ref().is_some_and(|c| c.through) || self.chain.is_none() && streamline::live();
+         // (Not for every film without generated pictures.)
+-        let wanted = !through && generate::wanted().is_ok_and(|each| each > 0 || self.front.is_some() && generate::stands().0 > 0);
+-        if wanted == self.front.is_some() {
+-            return Ok(());
++        let (count, who, available) = generate::stands();
++        let intel = !through && who == generate::Generator::Xess && count > 0 && available.is_ok();
++        let wanted = !through && !intel && available.is_ok_and(|each| each > 0 || self.front.is_some() && count > 0);
++        if wanted == self.front.is_some() && self.chain.as_ref().is_none_or(|c| c.intel.is_some() == intel) {
++            return Ok(intel);
+         }
+         self.catch_up()?;
+         self.settle()?;
+@@ -443,7 +470,7 @@ impl State {
+         self.generated.anew();
+         self.front = if wanted { Some(Front::new(&self.device)?) } else { None };
+         reflex::generates(wanted);
+-        Ok(())
++        Ok(intel)
+     }
+ }
+
+@@ -824,6 +851,8 @@ struct Chain {
+     buffers: u32,
+     /// They are Streamline's, which generates at their present ([`streamline`]).
+     through: bool,
++    // Drop the proxy and all back buffers before destroying Intel's context.
++    intel: Option<xefg::Context>,
+     /// They lie on the window and are not its own: it still has others that somebody holds.
+     _lies: Option<over::Over>,
+     /// Presents so far; what the last answered; how Windows brought them to the screen.
+@@ -833,7 +862,7 @@ struct Chain {
+ }
+
+ impl Chain {
+-    fn new(device: &ID3D12Device, queue: &ID3D12CommandQueue, window: usize, size: [u32; 2], format: DXGI_FORMAT) -> Result<Chain, String> {
++    fn new(device: &ID3D12Device, queue: &ID3D12CommandQueue, window: usize, size: [u32; 2], format: DXGI_FORMAT, intel: bool) -> Result<Chain, String> {
+         // SAFETY: a plain creation.
+         let factory: IDXGIFactory5 = unsafe { CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)) }.map_err(err("a window's buffers"))?;
+         let by_streamline = |rests| streamline::makes_buffers(&factory, rests).map(|by| by.and_then(|(front, queue)| Chain::made(device, &factory, (&front, &queue, streamline::BUFFERS), window, size, format)));
+@@ -846,6 +875,19 @@ impl Chain {
+             None => {}
+         }
+         let own = factory.cast().map_err(err("a window's buffers"))?;
++        if intel {
++            let tears = tearing(&factory);
++            let desc = described(size, format, BUFFERS, tears);
++            let made = xefg::Context::new(device, queue, &own, HWND(window as *mut _), &desc).and_then(|(context, swap)| {
++                let mut chain = Self::with(device, &factory, swap, window, (size, format, BUFFERS, tears), None)?;
++                chain.intel = Some(context);
++                Ok(chain)
++            });
++            match made {
++                Ok(chain) => return Ok(chain),
++                Err(why) => generate::give_up(generate::Generator::Xess, why),
++            }
++        }
+         let plain = Chain::made(device, &factory, (&own, queue, BUFFERS), window, size, format);
+         let Err(why) = &plain else { return plain };
+         if let Some(Ok(chain)) = by_streamline(true) {
+@@ -881,9 +923,7 @@ impl Chain {
+         let (front, queue, buffers) = by;
+         // SAFETY: plain creations for a window of this process.
+         let (tears, swap) = unsafe {
+-            let mut can = BOOL(0);
+-            let asked = factory.CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, (&raw mut can).cast(), size_of::<BOOL>() as u32);
+-            let tears = asked.is_ok() && can.as_bool() && !no_tears();
++            let tears = tearing(factory);
+             let desc = described(size, format, buffers, tears);
+             (tears, front.CreateSwapChainForHwnd(queue, HWND(window as *mut _), &desc, None, None).map_err(err("a window's buffers"))?)
+         };
+@@ -901,7 +941,7 @@ impl Chain {
+             let desc = D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: buffers, ..Default::default() };
+             let views = device.CreateDescriptorHeap(&desc).map_err(err("views of a window's buffers"))?;
+             let swap = swap.cast::<IDXGISwapChain3>().map_err(err("a window's buffers"))?;
+-            Chain { swap, window, size, format, tears, views, targets: Vec::new(), white: 0.0, buffers, through: false, _lies: lies, presents: Cell::new(0), answered: Cell::new(0), brought: Cell::new(-1) }
++            Chain { swap, window, size, format, tears, views, targets: Vec::new(), white: 0.0, buffers, through: false, intel: None, _lies: lies, presents: Cell::new(0), answered: Cell::new(0), brought: Cell::new(-1) }
+         };
+         chain.take(device)?;
+         tracing::info!(
+@@ -935,6 +975,7 @@ impl Chain {
+
+     /// The engine's picture has another size or format. (The card is through with every present.)
+     fn change(&mut self, device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) -> Result<(), String> {
++        if let Some(context) = &mut self.intel { context.pause()?; }
+         self.targets.clear();
+         // SAFETY: nobody has a buffer any more.
+         unsafe { self.swap.ResizeBuffers(self.buffers, size[0], size[1], format, flags(self.tears)) }.map_err(err("a window's buffers in another size"))?;
+@@ -974,7 +1015,7 @@ impl Chain {
+         const ASKS: u64 = 64;
+         let n = self.presents.get() + 1;
+         self.presents.set(n);
+-        if self.through || !n.is_multiple_of(ASKS) {
++        if self.through || self.intel.is_some() || !n.is_multiple_of(ASKS) {
+             return;
+         }
+         let mut now = DXGI_FRAME_STATISTICS_MEDIA::default();
+@@ -1015,6 +1056,13 @@ fn interval(paced: bool, can_wait: bool, asked: u32, no_tears: bool) -> u32 {
+     }
+ }
+
++fn tearing(factory: &IDXGIFactory5) -> bool {
++    let mut can = BOOL(0);
++    // SAFETY: a writable BOOL of the size required for this query.
++    let asked = unsafe { factory.CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, (&raw mut can).cast(), size_of::<BOOL>() as u32) };
++    asked.is_ok() && can.as_bool() && !no_tears()
++}
++
+ fn described(size: [u32; 2], format: DXGI_FORMAT, buffers: u32, tears: bool) -> DXGI_SWAP_CHAIN_DESC1 {
+     DXGI_SWAP_CHAIN_DESC1 {
+         Width: size[0],
+diff --git a/native/crates/suspect-pc/src/render/screen_generated.rs b/native/crates/suspect-pc/src/render/screen_generated.rs
+index 6c8b8d2af7998525bbd3dece8db7ff906e3cce0e..4b050dae0d9a08346c45bd4a838ce9c2821020d6 100644
+--- a/native/crates/suspect-pc/src/render/screen_generated.rs
++++ b/native/crates/suspect-pc/src/render/screen_generated.rs
+@@ -54,7 +54,7 @@ impl Feature {
+         let library = match of.by {
+             Generator::Dlss => Library::Dlss(dlssg::Feature::new(list, of.of)?),
+             Generator::Fsr => Library::Fsr(fsrg::Generation::new(device, of.of, of.marks)?),
+-            Generator::Later(name) => return Err(format!("{name}'s is not here")),
++            Generator::Xess => return Err("XeSS-FG owns the swap chain".into()),
+         };
+         Ok(Feature { library, of })
+     }
+@@ -196,12 +196,13 @@ impl State {
+         generate::sweep();
+         let now = generate::stands();
+         let (count, who) = (now.0, now.1);
+-        let each = now.2.clone().unwrap_or(0);
++        let each = if who == Generator::Xess { 0 } else { now.2.clone().unwrap_or(0) };
+         let g = &mut self.generated;
+         if g.told.as_ref() != Some(&now) {
+             match &now.2 {
+                 Ok(0) if g.told.is_some() => tracing::info!("frame generation: off"),
+                 Ok(0) => {}
++                Ok(_) if who == Generator::Xess => tracing::info!("frame generation: XeSS-FG requested, waiting for Intel to confirm a pair"),
+                 Ok(n) => tracing::info!("frame generation: on, {}x by {who} ({}x was asked for)", n + 1, count + 1),
+                 Err(why) => tracing::warn!("frame generation: off, {}x was asked for: {why}", count + 1),
+             }
+diff --git a/native/crates/suspect-pc/src/render/screen_tests.rs b/native/crates/suspect-pc/src/render/screen_tests.rs
+index 383cd4a08be03f04ee8cb3c767cb4ea2b14e139a..9a4c90eb5d5814e8a5494d20e23190369e0cb1fc 100644
+--- a/native/crates/suspect-pc/src/render/screen_tests.rs
++++ b/native/crates/suspect-pc/src/render/screen_tests.rs
+@@ -56,8 +56,8 @@ fn texture(gpu: &Gpu, all: &Textures, object: usize, [width, height]: [u32; 2],
+ }
+
+ fn fill(gpu: &Gpu, into: &ID3D12Resource, [width, height]: [u32; 2], format: u32, texel: impl Fn(u32, u32) -> u32) {
+-    const PITCH: u32 = 256;
+-    let from = committed(&gpu.device, D3D12_HEAP_TYPE_UPLOAD, u64::from(PITCH * height), D3D12_RESOURCE_FLAG_NONE);
++    let pitch = (width * 4).next_multiple_of(256);
++    let from = committed(&gpu.device, D3D12_HEAP_TYPE_UPLOAD, u64::from(pitch * height), D3D12_RESOURCE_FLAG_NONE);
+     let place = |r: &ID3D12Resource, kind, what| D3D12_TEXTURE_COPY_LOCATION {
+         // SAFETY: a borrowed pointer nobody releases.
+         pResource: unsafe { std::mem::transmute_copy(r) },
+@@ -70,12 +70,12 @@ fn fill(gpu: &Gpu, into: &ID3D12Resource, [width, height]: [u32; 2], format: u32
+         from.Map(0, None, Some(&mut p)).unwrap();
+         for y in 0..height {
+             for x in 0..width {
+-                p.cast::<u8>().add((PITCH * y + 4 * x) as usize).cast::<u32>().write(texel(x, y));
++                p.cast::<u8>().add((pitch * y + 4 * x) as usize).cast::<u32>().write(texel(x, y));
+             }
+         }
+         let rows = D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+             Offset: 0,
+-            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT(format as i32), Width: width, Height: height, Depth: 1, RowPitch: PITCH },
++            Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT(format as i32), Width: width, Height: height, Depth: 1, RowPitch: pitch },
+         };
+         let to = place(into, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 });
+         let of = place(&from, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: rows });
+@@ -584,6 +584,52 @@ fn an_interface_for_an_ordinary_screen_is_brought_to_a_bright_one() {
+     assert!(said.is_empty(), "{}", said.join(" | "));
+ }
+
++#[test]
++#[ignore = "run alone with Intel's libxell.dll and libxess_fg.dll and a supported D3D12 card"]
++fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
++    const SIZE: [u32; 2] = [1280, 720];
++    let gpu = Gpu::get().expect("D3D12 card");
++    generate::ask_generator(Some(3));
++    generate::ask(1);
++    assert_eq!(generate::wanted(), Ok(1));
++    let textures = Arc::new(Textures::new(&gpu.device).unwrap());
++    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), hidden, |_| Vec::new()).unwrap();
++    let (scene, over) = (0x100usize, 0x200usize);
++    let picture = texture(&gpu, &textures, scene, SIZE, 28, |x, y| 0xff000000 | (x ^ y));
++    let _hud = texture(&gpu, &textures, over, SIZE, 28, |x, y| if x < 120 && y < 80 { 0xffffffff } else { 0 });
++    let depth = textures.of(0x300, &[3, 0, 0, 0, SIZE[0], 0, SIZE[1], 1 | 1 << 16, 40, 1, 0, 0, 2, 0]).unwrap();
++    fill(&gpu, &depth.resource, SIZE, 40, |_, _| 0.5f32.to_bits());
++    let vectors = texture(&gpu, &textures, 0x400, SIZE, 34, |_, _| 0);
++    let planes = [plane(&scene, 0), plane(&over, 0)];
++    let mut pairs = [0, 0];
++    for n in 0..18u64 {
++        if n != 0 { reflex::test_submission(); }
++        if n != 9 {
++            fill(&gpu, &picture.resource, SIZE, 28, |x, y| if (x + n as u32 * 6) % 200 < 64 && y > 100 { 0xff00ff00 } else { 0xff101010 });
++            let mut inputs = None;
++            gpu.run(|l| inputs = generate::copied(l, &depth, &vectors, generate::tests::SAID_LARGE));
++            let mut inputs = inputs.unwrap_or_else(|| panic!("{:?}", generate::wanted()));
++            inputs.view = Some(generate::tests::view_at(n as f32 * 0.1));
++            generate::recorded(1 << 40 | n, inputs);
++            generate::ran(1 << 40 | n);
++        }
++        unsafe { screen.show(2, planes.as_ptr()) };
++        assert_eq!(generate::wanted(), Ok(1));
++        assert!(xefg::live(), "{}", screen.line());
++        assert_eq!(generate::to_a_frame(), u32::from(xefg::generated()), "count only confirmed pairs");
++        if n == 9 { assert!(!xefg::generated()); } else { pairs[usize::from(n > 9)] += u32::from(xefg::generated()); }
++        std::thread::sleep(std::time::Duration::from_millis(20));
++    }
++    generate::ask(0);
++    unsafe { screen.show(2, planes.as_ptr()) };
++    let state = lock(&screen.0);
++    assert!(state.whys.is_empty(), "{:?}", state.whys);
++    assert!(state.front.is_none() && state.chain.as_ref().is_some_and(|c|c.intel.is_none()) && !xefg::live());
++    let complaints = gpu.complaints();
++    assert!(complaints.is_empty(), "{}", complaints.join(" | "));
++    assert!(pairs.into_iter().all(|n| n > 0), "confirmed pairs before/after the gap: {pairs:?}");
++}
++
+ /// The driver's own library makes pictures between ours and the window shows them all, in turn. Only with `HUSTLER_DLSSG=1` (the library stays for the
+ /// whole process), on a card that has it; `HUSTLER_DLSSG=neural`: of what neural rendering makes of ours; `HUSTLER_DLSSG=fsr`: by AMD's library, from
+ /// the folder `SUSPECT_NATIVE_FSR_PATH` names.
+diff --git a/native/crates/suspect-pc/src/render/xefg.rs b/native/crates/suspect-pc/src/render/xefg.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac12f1a0b1280af8b510feb0dc8267f6d760c547
+--- /dev/null
++++ b/native/crates/suspect-pc/src/render/xefg.rs
+@@ -0,0 +1,674 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//! Intel's 2x swap chain, not a producer for Native's presentation thread.
++//! ABI adapted from Suspect Classic (engine/crates/suspect-gpu/src/xefg.rs)
++//! against Intel XeSS SDK v3.0.2. No SDK files are linked or distributed.
++use super::generate::{self, Inputs, Lie};
++use std::ffi::c_void;
++use std::os::windows::ffi::OsStrExt;
++use std::ptr::{null, null_mut};
++use std::sync::atomic::{
++    AtomicBool,
++    Ordering::{Acquire, Release},
++};
++use std::sync::{Mutex, OnceLock};
++use windows::Win32::Foundation::HWND;
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::*;
++use windows::core::{GUID, Interface};
++use windows_sys::Win32::System::LibraryLoader::{
++    GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
++};
++
++type Handle = *mut c_void;
++
++// xefg_swapchain.h, xefg_swapchain_d3d12.h, xell.h (XeSS SDK 3.0).
++const INIT_INVERTED_DEPTH: u32 = 1 << 0;
++const RES_HUDLESS_COLOR: u32 = 0;
++const RES_DEPTH: u32 = 1;
++const RES_MOTION_VECTOR: u32 = 2;
++const RV_ONLY_NOW: u32 = 1;
++const UI_MODE_BACKBUFFER_HUDLESS: u32 = 4;
++
++#[repr(C)]
++struct InitParams {
++    application_swap_chain: *mut c_void,
++    init_flags: u32,
++    max_interpolated_frames: u32,
++    creation_node_mask: u32,
++    visible_node_mask: u32,
++    temp_buffer_heap: *mut c_void,
++    buffer_heap_offset: u64,
++    temp_texture_heap: *mut c_void,
++    texture_heap_offset: u64,
++    pipeline_library: *mut c_void,
++    ui_mode: u32,
++}
++
++#[repr(C)]
++struct ResourceData {
++    kind: u32,
++    validity: u32,
++    base: [u32; 2],
++    size: [u32; 2],
++    resource: *mut c_void,
++    incoming_state: i32,
++}
++
++#[repr(C)]
++struct FrameConstants {
++    view: [f32; 16],
++    projection: [f32; 16],
++    jitter: [f32; 2],
++    motion_scale: [f32; 2],
++    reset_history: u32,
++    frame_render_time: f32,
++}
++
++#[repr(C)]
++#[derive(Default)]
++struct PresentStatus {
++    frames_presented: u32,
++    frame_gen_result: i32,
++    is_frame_gen_enabled: u32,
++}
++
++#[repr(C)]
++#[derive(Default)]
++struct Version {
++    major: u16,
++    minor: u16,
++    patch: u16,
++    reserved: u16,
++}
++
++#[repr(C)]
++struct SleepParams {
++    minimum_interval_us: u32,
++    bits: u32,
++}
++
++const _: () = {
++    assert!(size_of::<InitParams>() == 72);
++    assert!(size_of::<ResourceData>() == 40);
++    assert!(size_of::<FrameConstants>() == 152);
++};
++
++// Keep each exact SDK export and its signature together.
++macro_rules! exports {
++    ($fg:ident, $xell:ident; $( $field:ident: $ty:ty = $module:ident, $name:literal; )+) => {
++        struct Api { $( $field: $ty, )+ }
++        impl Api {
++            // SAFETY: the caller supplies pinned module handles for the two SDK DLLs.
++            unsafe fn resolve($fg: Handle, $xell: Handle) -> Result<Self,String> {
++                Ok(Self { $( $field: {
++                    let ptr = unsafe { GetProcAddress($module, $name.as_ptr().cast()) }
++                        .ok_or_else(||format!("missing Intel export {:?}", $name))?;
++                    unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, $ty>(ptr) }
++                }, )+ })
++            }
++        }
++    };
++}
++
++exports! { fg, xell;
++    set_ui: unsafe extern "C" fn(Handle, u32) -> i32 = fg, c"xefgSwapChainSetUiCompositionState";
++    version: unsafe extern "C" fn(*mut Version) -> i32 = fg, c"xefgSwapChainGetVersion";
++    xell_version: unsafe extern "C" fn(*mut Version) -> i32 = xell, c"xellGetVersion";
++    create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32 = fg, c"xefgSwapChainD3D12CreateContext";
++    set_latency: unsafe extern "C" fn(Handle, Handle) -> i32 = fg, c"xefgSwapChainSetLatencyReduction";
++    init_from_desc: unsafe extern "C" fn(
++        Handle,
++        HWND,
++        *const DXGI_SWAP_CHAIN_DESC1,
++        *const c_void,
++        *mut c_void,
++        *mut c_void,
++        *const InitParams,
++    ) -> i32 = fg, c"xefgSwapChainD3D12InitFromSwapChainDesc";
++    swap_chain_ptr: unsafe extern "C" fn(Handle, *const GUID, *mut *mut c_void) -> i32 = fg, c"xefgSwapChainD3D12GetSwapChainPtr";
++    set_interpolated: unsafe extern "C" fn(Handle, u32) -> i32 = fg, c"xefgSwapChainSetNumInterpolatedFrames";
++    set_enabled: unsafe extern "C" fn(Handle, u32) -> i32 = fg, c"xefgSwapChainSetEnabled";
++    tag_resource: unsafe extern "C" fn(Handle, *mut c_void, u32, *const ResourceData) -> i32 = fg, c"xefgSwapChainD3D12TagFrameResource";
++    tag_constants: unsafe extern "C" fn(Handle, u32, *const FrameConstants) -> i32 = fg, c"xefgSwapChainTagFrameConstants";
++    set_present_id: unsafe extern "C" fn(Handle, u32) -> i32 = fg, c"xefgSwapChainSetPresentId";
++    last_status: unsafe extern "C" fn(Handle, *mut PresentStatus) -> i32 = fg, c"xefgSwapChainGetLastPresentStatus";
++    xell_create: unsafe extern "C" fn(*mut c_void, *mut Handle) -> i32 = xell, c"xellD3D12CreateContext";
++    xell_sleep_mode: unsafe extern "C" fn(Handle, *const SleepParams) -> i32 = xell, c"xellSetSleepMode";
++    xell_sleep: unsafe extern "C" fn(Handle, u32) -> i32 = xell, c"xellSleep";
++    xell_marker: unsafe extern "C" fn(Handle, u32, u32) -> i32 = xell, c"xellAddMarkerData";
++    destroy: unsafe extern "C" fn(Handle) -> i32 = fg, c"xefgSwapChainDestroy";
++    xell_destroy: unsafe extern "C" fn(Handle) -> i32 = xell, c"xellDestroyContext";
++}
++
++static API: OnceLock<Result<Api, String>> = OnceLock::new();
++static FAILURE: OnceLock<String> = OnceLock::new();
++
++pub(super) fn refuse(why: String) {
++    let _ = FAILURE.set(why);
++}
++
++fn api() -> Result<&'static Api, String> {
++    if let Some(why) = FAILURE.get() {
++        return Err(why.clone());
++    }
++    API.get_or_init(load).as_ref().map_err(Clone::clone)
++}
++
++pub(super) fn available() -> Result<u32, String> {
++    api().map(|_| 1)
++}
++
++fn load() -> Result<Api, String> {
++    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
++    // Pin both modules for the lifetime of the function table. No working-directory or PATH lookup.
++    let library = |name: &str| {
++        let file = exe.with_file_name(name);
++        let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
++        // SAFETY: absolute UTF-16 path with a terminating zero.
++        let module = unsafe {
++            LoadLibraryExW(
++                path.as_ptr(),
++                null_mut(),
++                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
++            )
++        };
++        if module.is_null() {
++            Err(format!(
++                "could not load {name} beside the Native program: {}",
++                std::io::Error::last_os_error()
++            ))
++        } else {
++            Ok(module)
++        }
++    };
++    for name in ["libxess_fg.dll", "libxell.dll"] {
++        if !exe.with_file_name(name).is_file() {
++            return Err(format!(
++                "put Intel's {name} beside the Native program and restart"
++            ));
++        }
++    }
++    let xell = library("libxell.dll")?;
++    let fg = library("libxess_fg.dll")?;
++    // SAFETY: handles from LoadLibraryExW above, pinned for the lifetime of API.
++    let api = unsafe { Api::resolve(fg, xell) }?;
++    for (name, get) in [("XeSS-FG", api.version), ("XeLL", api.xell_version)] {
++        let mut version = Version::default();
++        // SAFETY: writable C version structure.
++        check(name, unsafe { get(&mut version) })?;
++        let Version {
++            major,
++            minor,
++            patch,
++            ..
++        } = version;
++        tracing::info!("{name} {major}.{minor}.{patch}");
++        #[cfg(test)]
++        eprintln!("{name} {major}.{minor}.{patch}");
++        if major != 1 || minor < 3 {
++            return Err(format!("unsupported {name} {major}.{minor}.{patch}"));
++        }
++    }
++    Ok(api)
++}
++
++fn check(call: &str, code: i32) -> Result<(), String> {
++    if code == 0 {
++        Ok(())
++    } else {
++        Err(format!("{call} returned {code}"))
++    }
++}
++
++// Only markers cross threads. Unpublish under the same lock before destroying either context.
++static LIVE: AtomicBool = AtomicBool::new(false);
++struct Latency {
++    api: &'static Api,
++    handle: usize,
++    // Activation can bisect a frame. Never send markers for an old context or for an
++    // unticked presentation; XeLL requires sleep first for this exact ID.
++    slept: [u32; 64],
++}
++static LATENCY: Mutex<Option<Latency>> = Mutex::new(None);
++fn slept(id: u32) -> bool {
++    id != 0
++        && LATENCY
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .as_ref()
++            .is_some_and(|l| l.slept[id as usize % 64] == id)
++}
++pub(super) fn live() -> bool {
++    LIVE.load(Acquire)
++}
++
++pub(super) fn marker(id: u64, kind: Option<u32>) -> i32 {
++    let mut held = LATENCY.lock().unwrap_or_else(|e| e.into_inner());
++    let Some(latency) = held.as_mut() else {
++        return 0;
++    };
++    let (api, ll) = (latency.api, latency.handle);
++    let slot = &mut latency.slept[id as usize % 64];
++    if id as u32 == 0 || kind.is_some() && *slot != id as u32 {
++        return 0;
++    }
++    // SAFETY: held prevents teardown. Native's six tick, submit and present markers have XeLL's numbering.
++    let code = unsafe {
++        match kind {
++            Some(k) => (api.xell_marker)(ll as Handle, id as u32, k),
++            None => (api.xell_sleep)(ll as Handle, id as u32),
++        }
++    };
++    if kind.is_none() && code == 0 {
++        *slot = id as u32;
++    }
++    if kind == Some(5) {
++        *slot = 0;
++    }
++    if code < 0 {
++        refuse(format!("XeLL marker {kind:?} returned {code}"));
++    }
++    code
++}
++
++pub(super) struct Context {
++    api: &'static Api,
++    fg: Handle,
++    ll: Handle,
++    _queue: ID3D12CommandQueue,
++    enabled: bool,
++    last: Option<u32>,
++    confirmed: bool,
++}
++// SAFETY: Screen's state lock serializes all operations on the swap chain, including Drop.
++// The only shared handle (XeLL) is separately protected by LATENCY.
++unsafe impl Send for Context {}
++
++impl Drop for Context {
++    fn drop(&mut self) {
++        let mut held = LATENCY.lock().unwrap_or_else(|e| e.into_inner());
++        if held.as_ref().is_some_and(|l| l.handle == self.ll as usize) {
++            LIVE.store(false, Release);
++            *held = None;
++        }
++        // SAFETY: any proxy and its buffers have gone first. XeLL must outlive XeFG.
++        unsafe {
++            if !self.fg.is_null() {
++                let code = (self.api.destroy)(self.fg);
++                if code != 0 {
++                    tracing::warn!(
++                        "XeSS-FG destroy returned {code}; retaining its latency context"
++                    );
++                    refuse(format!("XeSS-FG destroy returned {code}"));
++                    return;
++                }
++            }
++            if !self.ll.is_null() {
++                (self.api.xell_destroy)(self.ll);
++            }
++        }
++    }
++}
++
++impl Context {
++    pub(super) fn new(
++        device: &ID3D12Device,
++        queue: &ID3D12CommandQueue,
++        factory: &IDXGIFactory2,
++        window: HWND,
++        desc: &DXGI_SWAP_CHAIN_DESC1,
++    ) -> Result<(Self, IDXGISwapChain1), String> {
++        let api = api()?;
++        let mut this = Self {
++            api,
++            fg: null_mut(),
++            ll: null_mut(),
++            _queue: queue.clone(),
++            enabled: false,
++            last: None,
++            confirmed: false,
++        };
++        // SAFETY: all COM arguments stay alive through initialization; no external heaps, library or application swap chain.
++        let swap = unsafe {
++            check(
++                "xellD3D12CreateContext",
++                (api.xell_create)(device.as_raw(), &mut this.ll),
++            )?;
++            if this.ll.is_null() {
++                return Err("no XeLL context".into());
++            }
++            check(
++                "xellSetSleepMode",
++                (api.xell_sleep_mode)(
++                    this.ll,
++                    &SleepParams {
++                        minimum_interval_us: 0,
++                        bits: 1,
++                    },
++                ),
++            )?;
++            check(
++                "xefgSwapChainD3D12CreateContext",
++                (api.create)(device.as_raw(), &mut this.fg),
++            )?;
++            let fg = this.fg;
++            if fg.is_null() {
++                return Err("no XeSS-FG context".into());
++            }
++            check("SetLatencyReduction", (api.set_latency)(fg, this.ll))?;
++            let params = InitParams {
++                init_flags: INIT_INVERTED_DEPTH,
++                max_interpolated_frames: 1,
++                ui_mode: UI_MODE_BACKBUFFER_HUDLESS,
++                ..std::mem::zeroed()
++            };
++            check(
++                "InitFromSwapChainDesc",
++                (api.init_from_desc)(
++                    fg,
++                    window,
++                    desc,
++                    null(),
++                    queue.as_raw(),
++                    factory.as_raw(),
++                    &params,
++                ),
++            )?;
++            check("SetUiCompositionState", (api.set_ui)(fg, 1))?;
++            check("SetNumInterpolatedFrames", (api.set_interpolated)(fg, 1))?;
++            check("SetEnabled", (api.set_enabled)(fg, 0))?;
++            let mut raw = null_mut();
++            check(
++                "GetSwapChainPtr",
++                (api.swap_chain_ptr)(fg, &IDXGISwapChain4::IID, &mut raw),
++            )?;
++            if raw.is_null() {
++                return Err("no Intel swap chain".into());
++            }
++            IDXGISwapChain4::from_raw(raw)
++                .cast::<IDXGISwapChain1>()
++                .map_err(|e| e.to_string())?
++        };
++        let mut held = LATENCY.lock().unwrap_or_else(|e| e.into_inner());
++        if held.is_some() {
++            return Err("XeLL already owns a window".into());
++        }
++        *held = Some(Latency {
++            api,
++            handle: this.ll as usize,
++            slept: [0; 64],
++        });
++        GENERATED.store(false, Release);
++        LIVE.store(true, Release);
++        tracing::info!(
++            "frame generation: Intel XeSS-FG swap chain ready (2x, XeLL, HUD-less colour)"
++        );
++        Ok((this, swap))
++    }
++
++    pub(super) fn pause(&mut self) -> Result<(), String> {
++        self.last = None;
++        GENERATED.store(false, Release);
++        if self.enabled {
++            // SAFETY: this is the sole owner; no concurrent Present.
++            check("disable XeSS-FG", unsafe {
++                (self.api.set_enabled)(self.fg, 0)
++            })?;
++            self.enabled = false;
++        }
++        Ok(())
++    }
++
++    pub(super) fn prepare(
++        &mut self,
++        list: &ID3D12GraphicsCommandList7,
++        id: Option<u32>,
++        inputs: Option<&Inputs>,
++        plain: Option<&ID3D12Resource>,
++        size: [u32; 2],
++    ) -> Result<(), String> {
++        let Some(((id, inputs), plain)) = id.filter(|id| slept(*id)).zip(inputs).zip(plain) else {
++            return self.pause();
++        };
++        let Some(constants) = constants(id, self.last, inputs.said, inputs.view.as_ref()) else {
++            return self.pause();
++        };
++        let tag = || -> Result<(), String> {
++            if !self.enabled {
++                // SAFETY: initialized and not presenting.
++                check("enable XeSS-FG", unsafe {
++                    (self.api.set_enabled)(self.fg, 1)
++                })?;
++            }
++            // SAFETY: the list is open, all three textures are in COMMON, and their owners stay
++            // with this flight until completion. ONLY_NOW records copies before returning.
++            unsafe {
++                check(
++                    "TagFrameConstants",
++                    (self.api.tag_constants)(self.fg, id, &constants),
++                )?;
++                for (kind, resource, extent) in [
++                    (RES_DEPTH, &inputs.copies.depth, inputs.said.render),
++                    (
++                        RES_MOTION_VECTOR,
++                        &inputs.copies.vectors,
++                        inputs.said.vectors_size,
++                    ),
++                    (RES_HUDLESS_COLOR, plain, size),
++                ] {
++                    let desc = resource.GetDesc();
++                    if desc.Width < u64::from(extent[0]) || desc.Height < extent[1] {
++                        return Err("XeSS-FG input exceeds its texture".into());
++                    }
++                    let data = ResourceData {
++                        kind,
++                        validity: RV_ONLY_NOW,
++                        base: [0; 2],
++                        size: extent,
++                        resource: resource.as_raw(),
++                        incoming_state: D3D12_RESOURCE_STATE_COPY_SOURCE.0,
++                    };
++                    generate::turn(list, &[resource], Lie::Home, Lie::CopiedFrom);
++                    let answer = (self.api.tag_resource)(self.fg, list.as_raw(), id, &data);
++                    generate::turn(list, &[resource], Lie::CopiedFrom, Lie::Home);
++                    check("TagFrameResource", answer)?;
++                }
++            }
++            Ok(())
++        };
++        let result = tag();
++        self.enabled = true;
++        if let Err(why) = result {
++            generate::give_up(generate::Generator::Xess, why);
++            return self.pause();
++        }
++        self.last = Some(id);
++        Ok(())
++    }
++
++    pub(super) fn present_id(&mut self, frame: u64) -> Result<bool, String> {
++        if self.enabled {
++            let id = frame as u32;
++            if self.last != Some(id) || FAILURE.get().is_some() {
++                self.pause()?;
++            }
++            // SAFETY: set only the id whose resources were just submitted, before Present.
++            else if let Err(why) = check("SetPresentId", unsafe {
++                (self.api.set_present_id)(self.fg, id)
++            }) {
++                generate::give_up(generate::Generator::Xess, why);
++                self.pause()?;
++            }
++        }
++        Ok(self.enabled)
++    }
++
++    pub(super) fn after_present(&mut self) -> u32 {
++        if !self.enabled {
++            return 0;
++        }
++        let mut status = PresentStatus::default();
++        // SAFETY: completed call to Present on this context's proxy; writable status.
++        let result = unsafe { (self.api.last_status)(self.fg, &mut status) };
++        let made = extra(result, &status);
++        GENERATED.store(made != 0, Release);
++        #[cfg(test)]
++        eprintln!(
++            "XeSS-FG: {:?} status={result} enabled={} result={} presented={}",
++            self.last,
++            status.is_frame_gen_enabled,
++            status.frame_gen_result,
++            status.frames_presented
++        );
++        if made > 0 && !self.confirmed {
++            self.confirmed = true;
++            tracing::info!("XeSS-FG: Intel reports two frames presented for one rendered");
++        }
++        if result < 0 || status.frame_gen_result < 0 {
++            generate::give_up(
++                generate::Generator::Xess,
++                format!(
++                    "GetLastPresentStatus {result}, interpolation {}",
++                    status.frame_gen_result
++                ),
++            );
++        }
++        made
++    }
++}
++
++static GENERATED: AtomicBool = AtomicBool::new(false);
++pub(super) fn generated() -> bool {
++    live() && GENERATED.load(Acquire)
++}
++
++fn extra(result: i32, status: &PresentStatus) -> u32 {
++    u32::from(
++        result == 0
++            && status.is_frame_gen_enabled != 0
++            && status.frame_gen_result == 0
++            && status.frames_presented == 2,
++    )
++}
++
++fn constants(
++    id: u32,
++    previous: Option<u32>,
++    s: generate::Said,
++    view: Option<&generate::View>,
++) -> Option<FrameConstants> {
++    let view = view?;
++    if id == 0
++        || !s.inverted
++        || s.vectors_jittered
++        || s.vectors_size != s.render
++        || s.render.contains(&0)
++        || !s.jitter.iter().all(|v| v.abs() <= 0.5)
++        || !s.vectors_scale.iter().all(|v| v.is_finite())
++    {
++        return None;
++    }
++    let matrix = |m| generate::single(m).as_flattened().try_into().ok();
++    let view_matrix: [f32; 16] = matrix(&view.from_world)?;
++    let projection: [f32; 16] = matrix(&view.to_clip)?;
++    if !view_matrix.iter().chain(&projection).all(|v| v.is_finite()) {
++        return None;
++    }
++    Some(FrameConstants {
++        view: view_matrix,
++        projection,
++        jitter: s.jitter,
++        motion_scale: s.vectors_scale.map(|v| if v == 0.0 { 1.0 } else { v }),
++        reset_history: u32::from(s.reset || previous != Some(id - 1)),
++        frame_render_time: 0.0,
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn history_requires_consecutive_ticks_and_compatible_inputs() {
++        use generate::tests::{SAID_LARGE, view_at};
++        let view = view_at(0.2);
++        let frame = |id, prev, said| constants(id, prev, said, Some(&view));
++        assert!(constants(1, None, SAID_LARGE, None).is_none());
++        assert!(frame(0, None, SAID_LARGE).is_none());
++        assert_eq!(frame(9, Some(8), SAID_LARGE).unwrap().reset_history, 0);
++        for prev in [None, Some(7), Some(9)] {
++            assert_eq!(frame(9, prev, SAID_LARGE).unwrap().reset_history, 1);
++        }
++        let mut s = SAID_LARGE;
++        s.reset = true;
++        assert_eq!(frame(9, Some(8), s).unwrap().reset_history, 1);
++        for invalid in [
++            generate::Said {
++                inverted: false,
++                ..s
++            },
++            generate::Said {
++                vectors_jittered: true,
++                ..s
++            },
++            generate::Said {
++                vectors_size: [640, 360],
++                ..s
++            },
++            generate::Said {
++                jitter: [f32::NAN, 0.],
++                ..s
++            },
++            generate::Said {
++                vectors_scale: [1., f32::INFINITY],
++                ..s
++            },
++        ] {
++            assert!(frame(9, Some(8), invalid).is_none());
++        }
++    }
++
++    #[test]
++    fn only_a_successful_pair_counts_as_one_extra() {
++        let ok = PresentStatus {
++            is_frame_gen_enabled: 1,
++            frame_gen_result: 0,
++            frames_presented: 2,
++        };
++        assert_eq!(extra(0, &ok), 1);
++        for code in [-1, 1] {
++            assert_eq!(extra(code, &ok), 0);
++            assert_eq!(
++                extra(
++                    0,
++                    &PresentStatus {
++                        frame_gen_result: code,
++                        ..ok
++                    }
++                ),
++                0
++            );
++        }
++        assert_eq!(
++            extra(
++                0,
++                &PresentStatus {
++                    is_frame_gen_enabled: 0,
++                    ..ok
++                }
++            ),
++            0
++        );
++        for n in [0, 1, 3, u32::MAX] {
++            assert_eq!(
++                extra(
++                    0,
++                    &PresentStatus {
++                        frames_presented: n,
++                        ..ok
++                    }
++                ),
++                0
++            );
++        }
++    }
++}
+From 82c860d33e27b3d37742cd56b76e18e1d35ed9ec Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Tue, 29 Dec 2026 15:56:15 -0600
+Subject: [PATCH] Native: keep XeLL IDs consecutive across unticked presents
+
+Number successful sleeps per context. Match later markers and presentation to the full Native token, so repeated presents cannot skip a XeLL ID. Count pairs only on SDK confirmation.
+
+Respect an explicit XeSS generator in the SDK chooser. Exercise mixed FSR and XeSS settings, missing XeLL with a single presenter, and recovery from gaps after warm-up.
+
+Co-authored-by: Codex <codex@openai.com>
+---
+ apps/suspect/src/sdk_offer.rs                 |  17 +-
+ .../suspect-pc/src/render/generate_tests.rs   |   5 +-
+ native/crates/suspect-pc/src/render/reflex.rs |  10 +-
+ .../suspect-pc/src/render/screen_tests.rs     |  63 +++++-
+ native/crates/suspect-pc/src/render/xefg.rs   | 185 ++++++++++++++----
+ 5 files changed, 234 insertions(+), 46 deletions(-)
+
+diff --git a/apps/suspect/src/sdk_offer.rs b/apps/suspect/src/sdk_offer.rs
+index 0e4d71be174a5bc0bb65e86cf730a2e8572a0c0a..ce5e78f7c064e93b69f48c85b442c7c5e45dfc23 100644
+--- a/apps/suspect/src/sdk_offer.rs
++++ b/apps/suspect/src/sdk_offer.rs
+@@ -47,7 +47,7 @@ enum Pick {
+     Off,
+     Dlss,
+     Fsr,
+-    /// DittoSR, MVFG, XeSS: neither NVIDIA's nor AMD's files.
++    /// DittoSR, MVFG, XeSS SR and XeSS-FG: neither NVIDIA's nor AMD's files.
+     Other,
+ }
+
+@@ -67,7 +67,7 @@ fn generator_pick(value: Option<&str>) -> Pick {
+     match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+         Some("dlss" | "1") => Pick::Dlss,
+         Some("fsr" | "2") => Pick::Fsr,
+-        Some("mvfg" | "3" | "ditto" | "4") => Pick::Other,
++        Some("mvfg" | "3" | "ditto" | "4" | "xess") => Pick::Other,
+         _ => Pick::Default,
+     }
+ }
+@@ -566,6 +566,19 @@ mod tests {
+         }
+     }
+
++    #[test]
++    fn xess_generation_keeps_only_the_upscalers_sdk_offer() {
++        let generator = generator_pick(Some("xess"));
++        let on = generation_on(Some("2x"));
++        assert!(on);
++        for card in [None, Some(30), Some(40)] {
++            let p = plan(upscaler_pick(Some("fsr")), on, generator, false, card);
++            assert!(p.fsr && p.fsr_picked && !p.dlss && !p.dlssg && !p.streamline, "{card:?}: {p:?}");
++        }
++        let p = plan(upscaler_pick(Some("dlss")), on, generator, false, Some(30));
++        assert!(p.dlss && p.dlss_picked && !p.dlssg && !p.fsr);
++    }
++
+     #[test]
+     fn an_rtx_card_wants_nvidias_files_by_default_and_frame_generations_from_rtx_40() {
+         let p = plan(Pick::Default, false, Pick::Default, false, Some(50));
+diff --git a/native/crates/suspect-pc/src/render/generate_tests.rs b/native/crates/suspect-pc/src/render/generate_tests.rs
+index 3cf8bd5fd23edbf02306fcbb36973847d6edd210..0b92279c61fe349ef2fec7bd38846124820234d8 100644
+--- a/native/crates/suspect-pc/src/render/generate_tests.rs
++++ b/native/crates/suspect-pc/src/render/generate_tests.rs
+@@ -105,8 +105,11 @@ fn xess_takes_the_window_only_when_named_and_reports_its_own_missing_files() {
+     let named = chosen(3, [true, true]);
+     assert_eq!(named.to_string(), "XeSS");
+     let result = allowed(1, named, 3, &[Ok(1), Ok(1)]);
+-    if !std::env::current_exe().unwrap().with_file_name("libxess_fg.dll").is_file() {
++    let exe = std::env::current_exe().unwrap();
++    if !exe.with_file_name("libxess_fg.dll").is_file() {
+         assert!(result.unwrap_err().contains("libxess_fg.dll"));
++    } else if !exe.with_file_name("libxell.dll").is_file() {
++        assert!(result.unwrap_err().contains("libxell.dll"));
+     } else {
+         assert_eq!(result, allowed(MOST, named, 3, &[Err("not DLSS".into()), Err("not FSR".into())]));
+     }
+diff --git a/native/crates/suspect-pc/src/render/reflex.rs b/native/crates/suspect-pc/src/render/reflex.rs
+index 775923fe84a17be1d4dd0cceb9254921a4e80255..72173ae7f0efa3332e7229cb090057799e251702 100644
+--- a/native/crates/suspect-pc/src/render/reflex.rs
++++ b/native/crates/suspect-pc/src/render/reflex.rs
+@@ -425,8 +425,8 @@ pub(super) fn submit_begin() {
+ }
+
+ /// A present without a corresponding simulation tick cannot be tagged for XeLL.
+-pub(super) fn ticked_submission() -> Option<u32> {
+-    submitting().current.and_then(|(id, ticked)| ticked.then_some(id as u32))
++pub(super) fn ticked_submission() -> Option<u64> {
++    submitting().current.and_then(|(id, ticked)| ticked.then_some(id))
+ }
+
+ #[cfg(test)]
+@@ -458,6 +458,12 @@ pub(super) fn present_end(frame: u64) {
+ /// What was counted since the last line; none while the mode is off.
+ pub(super) fn line() -> Option<String> {
+     let [sleeps, slept, longest, ticked, own, refused] = COUNTS.each_ref().map(|c| c.swap(0, Relaxed));
++    if super::xefg::live() {
++        return Some(format!(
++            "XeLL: {sleeps} sleeps, {ticked} ticked presents, {own} unticked; {refused} calls refused; {}",
++            super::xefg::counts()
++        ));
++    }
+     ACTIVE.load(Relaxed).then(|| {
+         let each = slept as f64 / 1000.0 / sleeps.max(1) as f64;
+         format!(
+diff --git a/native/crates/suspect-pc/src/render/screen_tests.rs b/native/crates/suspect-pc/src/render/screen_tests.rs
+index 9a4c90eb5d5814e8a5494d20e23190369e0cb1fc..678a998429a6c11362ae265792cff32d8efc09b1 100644
+--- a/native/crates/suspect-pc/src/render/screen_tests.rs
++++ b/native/crates/suspect-pc/src/render/screen_tests.rs
+@@ -584,6 +584,52 @@ fn an_interface_for_an_ordinary_screen_is_brought_to_a_bright_one() {
+     assert!(said.is_empty(), "{}", said.join(" | "));
+ }
+
++#[test]
++#[ignore = "run alone with libxess_fg.dll but no libxell.dll beside the test executable"]
++fn xefg_without_xell_leaves_one_native_present_per_picture() {
++    let exe = std::env::current_exe().unwrap();
++    assert!(exe.with_file_name("libxess_fg.dll").is_file());
++    assert!(!exe.with_file_name("libxell.dll").exists());
++    // Ordinary presentation does not need a frame-generation-capable adapter.
++    // SAFETY: plain creations, kept alive by the test until the window goes away.
++    let gpu = unsafe {
++        let mut device: Option<ID3D12Device> = None;
++        D3D12CreateDevice(None, windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0, &mut device).unwrap();
++        let device = device.unwrap();
++        let queue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }).unwrap();
++        Gpu { device, queue }
++    };
++    let textures = Arc::new(Textures::new(&gpu.device).unwrap());
++    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), hidden, |_| Vec::new()).unwrap();
++    let scene = 0x100usize;
++    let _picture = texture(&gpu, &textures, scene, [128, 72], 28, |_, _| 0xff123456);
++    let planes = [plane(&scene, 0)];
++    generate::ask_generator(Some(3));
++    // Start on the ordinary chain, request 2x, repeat, disable and retry.
++    for (shown, count) in [0, 1, 1, 0, 1].into_iter().enumerate() {
++        generate::ask(count);
++        if count != 0 {
++            let why = generate::wanted().unwrap_err();
++            assert!(why.contains("libxell.dll"), "{why}");
++        }
++        // SAFETY: the single plane and its texture stay live through show.
++        unsafe { screen.show(1, planes.as_ptr()) };
++        let state = lock(&screen.0);
++        assert!(state.whys.is_empty(), "{:?}", state.whys);
++        let chain = state.chain.as_ref().expect("ordinary swap chain");
++        assert!(!chain.through && chain.intel.is_none() && !xefg::live() && !streamline::live());
++        assert!(state.front.is_none() && !state.generated.on());
++        assert_eq!(state.generated.made(), 0);
++        assert_eq!(generate::to_a_frame(), 0);
++        assert_eq!(state.shown, shown as u64 + 1);
++        assert_eq!(chain.presents.get(), state.shown);
++    }
++    generate::ask(0);
++    generate::ask_generator(None);
++    let complaints = gpu.complaints();
++    assert!(complaints.is_empty(), "{}", complaints.join(" | "));
++}
++
+ #[test]
+ #[ignore = "run alone with Intel's libxell.dll and libxess_fg.dll and a supported D3D12 card"]
+ fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
+@@ -601,8 +647,17 @@ fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
+     fill(&gpu, &depth.resource, SIZE, 40, |_, _| 0.5f32.to_bits());
+     let vectors = texture(&gpu, &textures, 0x400, SIZE, 34, |_, _| 0);
+     let planes = [plane(&scene, 0), plane(&over, 0)];
+-    let mut pairs = [0, 0];
+-    for n in 0..18u64 {
++    let mut pairs = [0; 3];
++    for n in 0..54u64 {
++        if n == 1 || n == 36 {
++            // The menu can present without a simulation tick, even between two real ticks.
++            for _ in 0..3 {
++                reflex::submit_begin();
++                assert!(reflex::ticked_submission().is_none());
++                unsafe { screen.show(2, planes.as_ptr()) };
++                assert!(!xefg::generated());
++            }
++        }
+         if n != 0 { reflex::test_submission(); }
+         if n != 9 {
+             fill(&gpu, &picture.resource, SIZE, 28, |x, y| if (x + n as u32 * 6) % 200 < 64 && y > 100 { 0xff00ff00 } else { 0xff101010 });
+@@ -617,7 +672,7 @@ fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
+         assert_eq!(generate::wanted(), Ok(1));
+         assert!(xefg::live(), "{}", screen.line());
+         assert_eq!(generate::to_a_frame(), u32::from(xefg::generated()), "count only confirmed pairs");
+-        if n == 9 { assert!(!xefg::generated()); } else { pairs[usize::from(n > 9)] += u32::from(xefg::generated()); }
++        if n == 9 { assert!(!xefg::generated()); } else { pairs[usize::from(n > 9) + usize::from(n >= 36)] += u32::from(xefg::generated()); }
+         std::thread::sleep(std::time::Duration::from_millis(20));
+     }
+     generate::ask(0);
+@@ -627,7 +682,7 @@ fn xefg_presents_pairs_pauses_for_missing_inputs_and_returns_the_window() {
+     assert!(state.front.is_none() && state.chain.as_ref().is_some_and(|c|c.intel.is_none()) && !xefg::live());
+     let complaints = gpu.complaints();
+     assert!(complaints.is_empty(), "{}", complaints.join(" | "));
+-    assert!(pairs.into_iter().all(|n| n > 0), "confirmed pairs before/after the gap: {pairs:?}");
++    assert!(pairs.into_iter().all(|n| n > 0), "confirmed pairs around missing input and unticked presents: {pairs:?}");
+ }
+
+ /// The driver's own library makes pictures between ours and the window shows them all, in turn. Only with `HUSTLER_DLSSG=1` (the library stays for the
+diff --git a/native/crates/suspect-pc/src/render/xefg.rs b/native/crates/suspect-pc/src/render/xefg.rs
+index ac12f1a0b1280af8b510feb0dc8267f6d760c547..07d040fa230597381afff2ca308978f1c9d53a89 100644
+--- a/native/crates/suspect-pc/src/render/xefg.rs
++++ b/native/crates/suspect-pc/src/render/xefg.rs
+@@ -7,8 +7,8 @@ use std::ffi::c_void;
+ use std::os::windows::ffi::OsStrExt;
+ use std::ptr::{null, null_mut};
+ use std::sync::atomic::{
+-    AtomicBool,
+-    Ordering::{Acquire, Release},
++    AtomicBool, AtomicU64,
++    Ordering::{Acquire, Relaxed, Release},
+ };
+ use std::sync::{Mutex, OnceLock};
+ use windows::Win32::Foundation::HWND;
+@@ -222,51 +222,92 @@ fn check(call: &str, code: i32) -> Result<(), String> {
+
+ // Only markers cross threads. Unpublish under the same lock before destroying either context.
+ static LIVE: AtomicBool = AtomicBool::new(false);
++// Native also numbers menu, repeated and other unticked presents. XeLL checks
++// consecutive sleep IDs once warmed up. Keep the full Native token for matching
++// across threads; use the same dense ID for all six markers, tags and Present.
++struct TickIds {
++    last: u32,
++    pending: [Option<(u64, u32)>; 64],
++}
++
++impl TickIds {
++    fn new() -> Self {
++        Self {
++            last: 0,
++            pending: [None; 64],
++        }
++    }
++
++    fn next(&self) -> u32 {
++        self.last.wrapping_add(1)
++    }
++
++    fn slept(&mut self, frame: u64, id: u32) {
++        self.last = id;
++        self.pending[id as usize % self.pending.len()] = Some((frame, id));
++    }
++
++    fn lookup(&self, frame: u64) -> Option<u32> {
++        self.pending
++            .iter()
++            .flatten()
++            .find_map(|&(native, id)| (native == frame).then_some(id))
++    }
++
++    fn finish(&mut self, id: u32) {
++        let index = id as usize % self.pending.len();
++        let slot = &mut self.pending[index];
++        if slot.is_some_and(|(_, current)| current == id) {
++            *slot = None;
++        }
++    }
++}
++
+ struct Latency {
+     api: &'static Api,
+     handle: usize,
+-    // Activation can bisect a frame. Never send markers for an old context or for an
+-    // unticked presentation; XeLL requires sleep first for this exact ID.
+-    slept: [u32; 64],
++    ids: TickIds,
+ }
+ static LATENCY: Mutex<Option<Latency>> = Mutex::new(None);
+-fn slept(id: u32) -> bool {
+-    id != 0
+-        && LATENCY
+-            .lock()
+-            .unwrap_or_else(|e| e.into_inner())
+-            .as_ref()
+-            .is_some_and(|l| l.slept[id as usize % 64] == id)
+-}
++
+ pub(super) fn live() -> bool {
+     LIVE.load(Acquire)
+ }
+
+-pub(super) fn marker(id: u64, kind: Option<u32>) -> i32 {
++pub(super) fn marker(frame: u64, kind: Option<u32>) -> i32 {
+     let mut held = LATENCY.lock().unwrap_or_else(|e| e.into_inner());
+     let Some(latency) = held.as_mut() else {
+         return 0;
+     };
+-    let (api, ll) = (latency.api, latency.handle);
+-    let slot = &mut latency.slept[id as usize % 64];
+-    if id as u32 == 0 || kind.is_some() && *slot != id as u32 {
++    if frame == 0 || FAILURE.get().is_some() {
+         return 0;
+     }
+-    // SAFETY: held prevents teardown. Native's six tick, submit and present markers have XeLL's numbering.
+-    let code = unsafe {
+-        match kind {
+-            Some(k) => (api.xell_marker)(ll as Handle, id as u32, k),
+-            None => (api.xell_sleep)(ll as Handle, id as u32),
++    let (api, ll) = (latency.api, latency.handle as Handle);
++    let ids = &mut latency.ids;
++    if let Some(k) = kind {
++        // Activation may bisect a frame. Ignore old, unticked or retired tokens.
++        let Some(id) = ids.lookup(frame) else {
++            return 0;
++        };
++        // SAFETY: held prevents teardown. Native and XeLL number the six markers alike.
++        let code = unsafe { (api.xell_marker)(ll, id, k) };
++        if k == 5 {
++            ids.finish(id);
+         }
+-    };
+-    if kind.is_none() && code == 0 {
+-        *slot = id as u32;
++        if code < 0 {
++            refuse(format!(
++                "xellAddMarkerData({id}, {k}), Native {frame}, returned {code}"
++            ));
++        }
++        return code;
+     }
+-    if kind == Some(5) {
+-        *slot = 0;
+-    }
+-    if code < 0 {
+-        refuse(format!("XeLL marker {kind:?} returned {code}"));
++    let id = ids.next();
++    // SAFETY: held prevents teardown and serializes ID allocation with sleep.
++    let code = unsafe { (api.xell_sleep)(ll, id) };
++    if code == 0 {
++        ids.slept(frame, id);
++    } else if code < 0 {
++        refuse(format!("xellSleep({id}), Native {frame}, returned {code}"));
+     }
+     code
+ }
+@@ -396,9 +437,12 @@ impl Context {
+         *held = Some(Latency {
+             api,
+             handle: this.ll as usize,
+-            slept: [0; 64],
++            ids: TickIds::new(),
+         });
+         GENERATED.store(false, Release);
++        for counter in [&INPUTS, &TAGGED, &PAIRS] {
++            counter.store(0, Relaxed);
++        }
+         LIVE.store(true, Release);
+         tracing::info!(
+             "frame generation: Intel XeSS-FG swap chain ready (2x, XeLL, HUD-less colour)"
+@@ -419,15 +463,31 @@ impl Context {
+         Ok(())
+     }
+
++    fn tick_id(&self, frame: u64) -> Option<u32> {
++        LATENCY
++            .lock()
++            .unwrap_or_else(|e| e.into_inner())
++            .as_ref()
++            .filter(|l| l.handle == self.ll as usize)
++            .and_then(|l| l.ids.lookup(frame))
++    }
++
+     pub(super) fn prepare(
+         &mut self,
+         list: &ID3D12GraphicsCommandList7,
+-        id: Option<u32>,
++        frame: Option<u64>,
+         inputs: Option<&Inputs>,
+         plain: Option<&ID3D12Resource>,
+         size: [u32; 2],
+     ) -> Result<(), String> {
+-        let Some(((id, inputs), plain)) = id.filter(|id| slept(*id)).zip(inputs).zip(plain) else {
++        if inputs.is_some() {
++            INPUTS.fetch_add(1, Relaxed);
++        }
++        let Some(((id, inputs), plain)) = frame
++            .and_then(|frame| self.tick_id(frame))
++            .zip(inputs)
++            .zip(plain)
++        else {
+             return self.pause();
+         };
+         let Some(constants) = constants(id, self.last, inputs.said, inputs.view.as_ref()) else {
+@@ -488,12 +548,15 @@ impl Context {
+
+     pub(super) fn present_id(&mut self, frame: u64) -> Result<bool, String> {
+         if self.enabled {
+-            let id = frame as u32;
+-            if self.last != Some(id) || FAILURE.get().is_some() {
++            let Some(id) = self
++                .tick_id(frame)
++                .filter(|id| self.last == Some(*id) && FAILURE.get().is_none())
++            else {
+                 self.pause()?;
+-            }
++                return Ok(false);
++            };
+             // SAFETY: set only the id whose resources were just submitted, before Present.
+-            else if let Err(why) = check("SetPresentId", unsafe {
++            if let Err(why) = check("SetPresentId", unsafe {
+                 (self.api.set_present_id)(self.fg, id)
+             }) {
+                 generate::give_up(generate::Generator::Xess, why);
+@@ -511,6 +574,8 @@ impl Context {
+         // SAFETY: completed call to Present on this context's proxy; writable status.
+         let result = unsafe { (self.api.last_status)(self.fg, &mut status) };
+         let made = extra(result, &status);
++        TAGGED.fetch_add(1, Relaxed);
++        PAIRS.fetch_add(u64::from(made), Relaxed);
+         GENERATED.store(made != 0, Release);
+         #[cfg(test)]
+         eprintln!(
+@@ -538,6 +603,16 @@ impl Context {
+ }
+
+ static GENERATED: AtomicBool = AtomicBool::new(false);
++static INPUTS: AtomicU64 = AtomicU64::new(0);
++static TAGGED: AtomicU64 = AtomicU64::new(0);
++static PAIRS: AtomicU64 = AtomicU64::new(0);
++
++/// Report actual SDK output separately from the requested multiplier.
++pub(super) fn counts() -> String {
++    let [inputs, tagged, pairs] = [&INPUTS, &TAGGED, &PAIRS].map(|n| n.swap(0, Relaxed));
++    format!("XeSS-FG: {inputs} with inputs, {tagged} tagged, {pairs} confirmed pairs")
++}
++
+ pub(super) fn generated() -> bool {
+     live() && GENERATED.load(Acquire)
+ }
+@@ -587,6 +662,42 @@ fn constants(
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn unticked_presents_do_not_advance_or_alias_xell_ticks() {
++        let mut ids = TickIds::new();
++        for frame in 1..=35 {
++            let id = ids.next();
++            ids.slept(frame, id);
++            assert_eq!(u64::from(id), frame);
++            ids.finish(id);
++            assert_eq!(ids.lookup(frame), None);
++        }
++        assert_eq!(ids.lookup(36), None);
++        let id = ids.next();
++        assert_eq!(id, 36);
++        ids.slept(37, id);
++        let later = 37 + (1u64 << 32);
++        assert_eq!(ids.lookup(later), None);
++        ids.slept(later, ids.next());
++        assert_eq!(ids.lookup(37), Some(36));
++        assert_eq!(ids.lookup(later), Some(37));
++        ids.finish(36);
++        assert_eq!(ids.lookup(37), None);
++        assert_eq!(ids.lookup(later), Some(37));
++        assert_eq!(TickIds::new().lookup(later), None);
++    }
++
++    #[test]
++    fn abandoned_ticks_expire_without_retiring_their_successors() {
++        let mut ids = TickIds::new();
++        for n in 1..=65 {
++            ids.slept(2 * n, ids.next());
++        }
++        assert_eq!(ids.lookup(2), None);
++        ids.finish(1);
++        assert_eq!(ids.lookup(130), Some(65));
++    }
++
+     #[test]
+     fn history_requires_consecutive_ticks_and_compatible_inputs() {
+         use generate::tests::{SAID_LARGE, view_at};
+From fca14c37c2e6061e440416e65b7d94541e2b77ca Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Tue, 29 Dec 2026 16:51:25 -0600
+Subject: [PATCH] Native: describe independent XeSS selections in the combined
+ build
+
+Keep the generator help and fallback status consistent with the available upscalers. Test that choosing both Intel features requests no third-party download.
+
+Co-authored-by: Codex <codex@openai.com>
+---
+ apps/suspect/src/sdk_offer.rs                           | 9 +++++++++
+ locales/cs.json                                         | 6 +++---
+ locales/de.json                                         | 6 +++---
+ locales/en.json                                         | 6 +++---
+ locales/es.json                                         | 6 +++---
+ locales/fr.json                                         | 6 +++---
+ locales/it.json                                         | 6 +++---
+ locales/pl.json                                         | 6 +++---
+ locales/pt-BR.json                                      | 6 +++---
+ locales/ru.json                                         | 6 +++---
+ locales/tr.json                                         | 6 +++---
+ locales/zh-CN.json                                      | 6 +++---
+ locales/zh-TW.json                                      | 6 +++---
+ native/crates/suspect-pc/src/panels/f1/base/settings.rs | 4 ++--
+ native/crates/suspect-pc/src/panels/words.rs            | 2 +-
+ native/crates/suspect-pc/src/render/generate.rs         | 2 +-
+ 16 files changed, 49 insertions(+), 40 deletions(-)
+
+diff --git a/apps/suspect/src/sdk_offer.rs b/apps/suspect/src/sdk_offer.rs
+index ce5e78f7c064e93b69f48c85b442c7c5e45dfc23..dc469b54709d86909d76080f3fab5f549635ae0d 100644
+--- a/apps/suspect/src/sdk_offer.rs
++++ b/apps/suspect/src/sdk_offer.rs
+@@ -486,6 +486,15 @@ pub(crate) fn at_start(exe: &Path) {
+ mod tests {
+     use super::*;
+
++    #[test]
++    fn explicit_intel_upscaling_and_generation_do_not_offer_another_vendor() {
++        let sr = upscaler_pick(Some("xess"));
++        let generator = generator_pick(Some("xess"));
++        for card in [None, Some(30), Some(40)] {
++            assert_eq!(plan(sr, generation_on(Some("2x")), generator, false, card), Plan::default());
++        }
++    }
++
+     #[test]
+     fn xess_sr_with_generation_off_needs_neither_amd_nor_nvidia() {
+         let sr = upscaler_pick(Some(" XeSS "));
+diff --git a/locales/cs.json b/locales/cs.json
+index cad8793b8719011a8c9531ed77da6208762a4ff9..657b4b9e2d64f870d1ec10afddba49319a15c55d 100644
+--- a/locales/cs.json
++++ b/locales/cs.json
+@@ -272,7 +272,7 @@
+         "look.fg_state.makes": "Generování snímků: {0}x přes {1}",
+         "look.fg_state.streamline": "Generování snímků: {0}x přes Streamline",
+         "look.fg_state.next_start": "{0} bude platit od příštího spuštění",
+-        "look.fg_state.needs_upscaler": "potřebuje DLSS nebo FSR jako upscaler: ten ve hře nedává potřebná data",
++        "look.fg_state.needs_upscaler": "potřebuje DLSS, FSR nebo XeSS SR jako upscaler: ten ve hře nedává potřebná data",
+         "look.fg_state.needs_card": "potřebuje RTX 40 nebo 50; žádný soubor nechybí. Na této kartě funguje generování FSR",
+         "look.fg_state.gpu_scheduling": "ve Windows je vypnuté hardwarově akcelerované plánování GPU a Streamline ho potřebuje. Zapněte ho v Nastavení > Systém > Obrazovka > Grafika a restartujte počítač",
+         "look.fg_state.needs_amd": "chybí soubory AMD. Zavřete hru a stáhněte je v launcheru Suspect: Graphics > DLSS and FSR files > AMD FSR",
+@@ -1241,10 +1241,10 @@
+         "setting.first_person.about": "Pohled očima postavy při chůzi i řízení. Hra tento pohled obsahuje, ale vlastní ovládání ho nezpřístupňuje. Pohled můžete přepnout i klávesou F7. Pouze pro sestavení hry 1.0.2.1.",
+         "setting.first_person.label": "Pohled z první osoby",
+         "setting.frame_generation.about": "Mezi dva vykreslené snímky hry vloží jeden až pět dopočítaných snímků (2× až 6×). FSR a DittoSR vkládají jeden snímek. Vyžaduje škálování přes DLSS, FSR nebo DittoSR.",
+-        "setting.frame_generation.about.native": "Snímky vložené mezi snímky hry: s DLSS jeden až pět na každý (2× až 6×), podle možností karty; FSR vkládá jeden (2×). Vyžaduje škálování přes DLSS nebo FSR.",
++        "setting.frame_generation.about.native": "Snímky vložené mezi snímky hry: s DLSS jeden až pět na každý (2× až 6×), podle možností karty; FSR vkládá jeden (2×). Vyžaduje škálování přes DLSS, FSR nebo XeSS SR.",
+         "setting.frame_generation.label": "Generování snímků",
+         "setting.frame_generator.about": "Technologie, která vkládá snímky mezi snímky hry: NVIDIA DLSS, AMD FSR, MVFG, vlastní generování SUSPECT NATIVE (na každé kartě, až 6×) nebo DittoSR (frame_gen=1 v jeho souboru INI). Každou lze kombinovat s libovolnou technologií škálování.",
+-        "setting.frame_generator.about.native": "Vyberte NVIDIA DLSS, AMD FSR nebo Intel XeSS-FG (2×). XeSS-FG vyžaduje soubory libxess_fg.dll a libxell.dll vedle spustitelného souboru Native a škálování FSR nebo DLSS.",
++        "setting.frame_generator.about.native": "Vyberte NVIDIA DLSS, AMD FSR nebo Intel XeSS-FG (2×). XeSS-FG vyžaduje soubory libxess_fg.dll a libxell.dll vedle spustitelného souboru Native a škálování FSR, DLSS nebo XeSS SR.",
+         "setting.frame_generator.label": "Typ generování snímků",
+         "setting.frame_rate.about": "Cílový počet snímků za sekundu určuje interval mezi snímky a nejmenší krok herního času.",
+         "setting.frame_rate.label": "Limit snímkové frekvence",
+diff --git a/locales/de.json b/locales/de.json
+index f325f0210cfd3e5db36f99e0c8cb5096f1f1edaf..26b41774ddb0f1a727204a3ec8dc91fdd86aacde 100644
+--- a/locales/de.json
++++ b/locales/de.json
+@@ -276,7 +276,7 @@
+         "look.fg_state.makes": "Bildgenerierung: {0}x mit {1}",
+         "look.fg_state.streamline": "Bildgenerierung: {0}x mit Streamline",
+         "look.fg_state.next_start": "die von {0} gilt ab dem nächsten Start",
+-        "look.fg_state.needs_upscaler": "Sie braucht DLSS oder FSR als Upscaler: Der des Spiels liefert die nötigen Daten nicht",
++        "look.fg_state.needs_upscaler": "Sie braucht DLSS, FSR oder XeSS SR als Upscaler: Der des Spiels liefert die nötigen Daten nicht",
+         "look.fg_state.needs_card": "Sie braucht eine RTX 40 oder 50; es fehlt keine Datei. Auf dieser Karte läuft die von FSR",
+         "look.fg_state.gpu_scheduling": "Die hardwarebeschleunigte GPU-Planung ist in Windows ausgeschaltet, und Streamline braucht sie. Schalte sie unter Einstellungen > System > Bildschirm > Grafik ein und starte den PC neu",
+         "look.fg_state.needs_amd": "Die Dateien von AMD fehlen. Schließe das Spiel und lade sie im Launcher von Suspect herunter: Grafik > DLSS- und FSR-Dateien > AMD FSR",
+@@ -1247,10 +1247,10 @@
+         "setting.first_person.about": "Sicht aus den Augen der Figur, zu Fuß und im Fahrzeug (im Spiel vorhanden, aber ohne Taste). F7 schaltet sie ebenfalls um. Nur Spielversion 1.0.2.1.",
+         "setting.first_person.label": "Ego-Perspektive",
+         "setting.frame_generation.about": "Zwischenbilder pro Titelframe: eins bis drei (2x bis 4x; FSR erzeugt eins). Benötigt DLSS oder FSR.",
+-        "setting.frame_generation.about.native": "Zwischenbilder pro Frame des Spiels: mit DLSS eins bis fünf (2x bis 6x), so viele die Karte kann; FSR erzeugt eins (2x). Benötigt DLSS oder FSR als Upscaler.",
++        "setting.frame_generation.about.native": "Zwischenbilder pro Frame des Spiels: mit DLSS eins bis fünf (2x bis 6x), so viele die Karte kann; FSR erzeugt eins (2x). Benötigt DLSS, FSR oder XeSS SR als Upscaler.",
+         "setting.frame_generation.label": "Frame-Generierung",
+         "setting.frame_generator.about": "Erzeuger für Zwischenbilder: NVIDIA DLSS oder AMD FSR. Beide funktionieren mit jedem Upscaler.",
+-        "setting.frame_generator.about.native": "NVIDIA DLSS, AMD FSR oder Intel XeSS-FG (2×). XeSS-FG erfordert libxess_fg.dll und libxell.dll neben der ausführbaren Native-Datei sowie FSR- oder DLSS-Upscaling.",
++        "setting.frame_generator.about.native": "NVIDIA DLSS, AMD FSR oder Intel XeSS-FG (2×). XeSS-FG erfordert libxess_fg.dll und libxell.dll neben der ausführbaren Native-Datei sowie FSR-, DLSS- oder XeSS-SR-Upscaling.",
+         "setting.frame_generator.label": "Frame-Gen-Typ",
+         "setting.frame_rate.about": "Angestrebte Bilder pro Sekunde: setzt das Frame-Intervall und den kleinsten Spielzeitschritt.",
+         "setting.frame_rate.label": "FPS-Limit",
+diff --git a/locales/en.json b/locales/en.json
+index 43e73371cff1dfdf9543acd9aae4143edd9c70fa..9a57ce6b11263028b2a4e1855fefd0d6a7ecc892 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -273,7 +273,7 @@
+         "look.fg_state.makes": "Frame generation: {0}x by {1}",
+         "look.fg_state.streamline": "Frame generation: {0}x, by Streamline",
+         "look.fg_state.next_start": "{0}'s counts from the next start on",
+-        "look.fg_state.needs_upscaler": "it needs DLSS or FSR as the upscaler: the game's own does not say what is needed of a frame",
++        "look.fg_state.needs_upscaler": "it needs DLSS, FSR or XeSS SR as the upscaler: the game's own does not say what is needed of a frame",
+         "look.fg_state.needs_card": "it needs an RTX 40 or 50, and nothing is missing here. FSR's frame generation runs on this card",
+         "look.fg_state.gpu_scheduling": "Hardware-accelerated GPU scheduling is off in Windows, and Streamline needs it. Turn it on in Windows' Settings > System > Display > Graphics and restart the PC",
+         "look.fg_state.needs_amd": "AMD's files are missing. Close the game and download them in Suspect's launcher: Graphics > DLSS and FSR files > AMD FSR",
+@@ -1290,10 +1290,10 @@
+         "setting.first_person.about": "The view from the character's eyes, on foot and driving (the title has it, no control of its reaches it). F7 switches it too. Game build 1.0.2.1 only.",
+         "setting.first_person.label": "First-person view",
+         "setting.frame_generation.about": "Pictures generated between the title's frames: one to five to each (2x to 6x; FSR and DittoSR make one). Needs DLSS, FSR or DittoSR upscaling.",
+-        "setting.frame_generation.about.native": "Pictures generated between the game's frames: with DLSS one to five to each (2x to 6x), as many as the card can; FSR makes one (2x). Needs DLSS or FSR as the upscaler.",
++        "setting.frame_generation.about.native": "Pictures generated between the game's frames: with DLSS one to five to each (2x to 6x), as many as the card can; FSR makes one (2x). Needs DLSS, FSR or XeSS SR as the upscaler.",
+         "setting.frame_generation.label": "Frame generation",
+         "setting.frame_generator.about": "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, MVFG, the layer's own (any card, up to 6x), or DittoSR's (its ini's frame_gen=1). Each works with each upscaler.",
+-        "setting.frame_generator.about.native": "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR or DLSS upscaling.",
++        "setting.frame_generator.about.native": "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR, DLSS or XeSS SR upscaling.",
+         "setting.frame_generator.label": "Frame gen type",
+         "setting.frame_rate.about": "Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.",
+         "setting.frame_rate.label": "Frame rate cap",
+diff --git a/locales/es.json b/locales/es.json
+index 2ced77129777df77572c45c7f783ad3d93ea3e90..a6651785f2bb2cabc422073939eb69b6762de4a7 100644
+--- a/locales/es.json
++++ b/locales/es.json
+@@ -274,7 +274,7 @@
+         "look.fg_state.makes": "Generación de fotogramas: {0}x con {1}",
+         "look.fg_state.streamline": "Generación de fotogramas: {0}x, con Streamline",
+         "look.fg_state.next_start": "la de {0} cuenta a partir del próximo arranque",
+-        "look.fg_state.needs_upscaler": "necesita DLSS o FSR como escalador: el del juego no da los datos que hacen falta",
++        "look.fg_state.needs_upscaler": "necesita DLSS, FSR o XeSS SR como escalador: el del juego no da los datos que hacen falta",
+         "look.fg_state.needs_card": "necesita una RTX 40 o 50; no falta ningún archivo. En esta tarjeta funciona la de FSR",
+         "look.fg_state.gpu_scheduling": "la programación de GPU acelerada por hardware está desactivada en Windows, y Streamline la necesita. Actívala en Configuración > Sistema > Pantalla > Gráficos y reinicia el PC",
+         "look.fg_state.needs_amd": "faltan los archivos de AMD. Cierra el juego y descárgalos en el launcher de Suspect: Gráficos > Archivos de DLSS y FSR > AMD FSR",
+@@ -1245,10 +1245,10 @@
+         "setting.first_person.about": "La vista desde los ojos del personaje, a pie y conduciendo (el título la tiene, pero ningún control la alcanza). F7 también la activa. Solo build 1.0.2.1.",
+         "setting.first_person.label": "Vista en primera persona",
+         "setting.frame_generation.about": "Genera de uno a cinco fotogramas adicionales por cada fotograma del juego (de 2× a 6×). FSR y DittoSR solo generan uno (2×). Requiere DLSS, FSR o DittoSR como escalador.",
+-        "setting.frame_generation.about.native": "Fotogramas generados entre los del juego: con DLSS, de uno a cinco por cada uno (de 2× a 6×), según lo que permita la tarjeta; FSR genera uno (2×). Requiere DLSS o FSR como escalador.",
++        "setting.frame_generation.about.native": "Fotogramas generados entre los del juego: con DLSS, de uno a cinco por cada uno (de 2× a 6×), según lo que permita la tarjeta; FSR genera uno (2×). Requiere DLSS, FSR o XeSS SR como escalador.",
+         "setting.frame_generation.label": "Generación de fotogramas",
+         "setting.frame_generator.about": "Elige DLSS de NVIDIA, FSR de AMD, MVFG de SUSPECT NATIVE (hasta 6× en cualquier GPU) o DittoSR (con frame_gen=1 en su archivo .ini). Puedes combinar cualquier generador con cualquier escalador compatible.",
+-        "setting.frame_generator.about.native": "Elige NVIDIA DLSS, AMD FSR o Intel XeSS-FG (2×). XeSS-FG requiere libxess_fg.dll y libxell.dll junto al ejecutable de Native y escalado con FSR o DLSS.",
++        "setting.frame_generator.about.native": "Elige NVIDIA DLSS, AMD FSR o Intel XeSS-FG (2×). XeSS-FG requiere libxess_fg.dll y libxell.dll junto al ejecutable de Native y escalado con FSR, DLSS o XeSS SR.",
+         "setting.frame_generator.label": "Tipo de frame gen",
+         "setting.frame_rate.about": "Fotogramas por segundo que busca el juego: el intervalo que pide y el paso mínimo de su reloj.",
+         "setting.frame_rate.label": "Límite de fotogramas",
+diff --git a/locales/fr.json b/locales/fr.json
+index 4cb13871be8ec56ea0ec903224eb235f95a0cefe..d3de841b4d64796830a22fbd1ec8876233fc9f10 100644
+--- a/locales/fr.json
++++ b/locales/fr.json
+@@ -276,7 +276,7 @@
+         "look.fg_state.makes": "Génération d’images : {0}x avec {1}",
+         "look.fg_state.streamline": "Génération d’images : {0}x avec Streamline",
+         "look.fg_state.next_start": "celle de {0} sera prise en compte au prochain démarrage",
+-        "look.fg_state.needs_upscaler": "il faut DLSS ou FSR comme upscaler : celui du jeu ne fournit pas les données nécessaires",
++        "look.fg_state.needs_upscaler": "il faut DLSS, FSR ou XeSS SR comme upscaler : celui du jeu ne fournit pas les données nécessaires",
+         "look.fg_state.needs_card": "il faut une RTX 40 ou 50 ; aucun fichier ne manque. Celle de FSR fonctionne sur cette carte",
+         "look.fg_state.gpu_scheduling": "la planification GPU à accélération matérielle est désactivée dans Windows, et Streamline en a besoin. Activez-la dans Paramètres > Système > Écran > Graphiques, puis redémarrez le PC",
+         "look.fg_state.needs_amd": "les fichiers d’AMD manquent. Fermez le jeu et téléchargez-les dans le launcher de Suspect : Graphismes > Fichiers DLSS et FSR > AMD FSR",
+@@ -1247,10 +1247,10 @@
+         "setting.first_person.about": "Vue depuis les yeux du personnage, à pied et en conduisant (présente dans le jeu, sans commande pour l'activer). F7 la bascule aussi. Version du jeu 1.0.2.1 uniquement.",
+         "setting.first_person.label": "Vue à la première personne",
+         "setting.frame_generation.about": "Images générées entre chaque image du titre : 1 à 3 (2x à 4x ; FSR en génère 1). Nécessite DLSS ou FSR.",
+-        "setting.frame_generation.about.native": "Images générées entre celles du jeu : avec DLSS, une à cinq pour chacune (2x à 6x), selon ce que permet la carte ; FSR en génère une (2x). Nécessite DLSS ou FSR comme upscaler.",
++        "setting.frame_generation.about.native": "Images générées entre celles du jeu : avec DLSS, une à cinq pour chacune (2x à 6x), selon ce que permet la carte ; FSR en génère une (2x). Nécessite DLSS, FSR ou XeSS SR comme upscaler.",
+         "setting.frame_generation.label": "Génération d'images",
+         "setting.frame_generator.about": "Générateur d'images intermédiaires : NVIDIA DLSS ou AMD FSR. Compatible avec les deux upscalers.",
+-        "setting.frame_generator.about.native": "Choisissez NVIDIA DLSS, AMD FSR ou Intel XeSS-FG (2×). XeSS-FG nécessite libxess_fg.dll et libxell.dll à côté de l’exécutable Native et une mise à l’échelle FSR ou DLSS.",
++        "setting.frame_generator.about.native": "Choisissez NVIDIA DLSS, AMD FSR ou Intel XeSS-FG (2×). XeSS-FG nécessite libxess_fg.dll et libxell.dll à côté de l’exécutable Native et une mise à l’échelle FSR, DLSS ou XeSS SR.",
+         "setting.frame_generator.label": "Type de frame gen",
+         "setting.frame_rate.about": "Images par seconde visées : définit l'intervalle d'image et le pas minimal de l'horloge du jeu.",
+         "setting.frame_rate.label": "Limite d'IPS",
+diff --git a/locales/it.json b/locales/it.json
+index dd37ebc76755a88ccdb8987b9fd71e84c297c3df..90ea5a5af034458bcc71c00fd4990b25c55a9a49 100644
+--- a/locales/it.json
++++ b/locales/it.json
+@@ -273,7 +273,7 @@
+         "look.fg_state.makes": "Generazione di frame: {0}x con {1}",
+         "look.fg_state.streamline": "Generazione di frame: {0}x con Streamline",
+         "look.fg_state.next_start": "quella di {0} vale dal prossimo avvio",
+-        "look.fg_state.needs_upscaler": "serve DLSS o FSR come upscaler: quello del gioco non fornisce i dati necessari",
++        "look.fg_state.needs_upscaler": "serve DLSS, FSR o XeSS SR come upscaler: quello del gioco non fornisce i dati necessari",
+         "look.fg_state.needs_card": "serve una RTX 40 o 50; non manca nessun file. Su questa scheda funziona quella di FSR",
+         "look.fg_state.gpu_scheduling": "la pianificazione GPU con accelerazione hardware è disattivata in Windows e Streamline ne ha bisogno. Attivala in Impostazioni > Sistema > Schermo > Grafica e riavvia il PC",
+         "look.fg_state.needs_amd": "mancano i file di AMD. Chiudi il gioco e scaricali nel launcher di Suspect: Grafica > File di DLSS e FSR > AMD FSR",
+@@ -1244,10 +1244,10 @@
+         "setting.first_person.about": "La vista dagli occhi del personaggio, a piedi e in guida (il gioco la ha, ma nessun controllo la raggiunge). Anche F7 la attiva. Solo versione del gioco 1.0.2.1.",
+         "setting.first_person.label": "Vista in prima persona",
+         "setting.frame_generation.about": "Immagini generate tra i frame del gioco: da una a cinque per ognuno (da 2x a 6x; FSR e DittoSR ne fanno una). Richiede upscaling DLSS, FSR o DittoSR.",
+-        "setting.frame_generation.about.native": "Immagini generate tra i frame del gioco: con DLSS da una a cinque per ognuno (da 2x a 6x), quante ne consente la scheda; FSR ne fa una (2x). Richiede DLSS o FSR come upscaler.",
++        "setting.frame_generation.about.native": "Immagini generate tra i frame del gioco: con DLSS da una a cinque per ognuno (da 2x a 6x), quante ne consente la scheda; FSR ne fa una (2x). Richiede DLSS, FSR o XeSS SR come upscaler.",
+         "setting.frame_generation.label": "Generazione di frame",
+         "setting.frame_generator.about": "Cosa genera le immagini tra i frame del gioco: la generazione di frame NVIDIA DLSS, quella di AMD FSR, MVFG, quella del layer (qualsiasi scheda, fino a 6x) o quella di DittoSR (frame_gen=1 nel suo ini). Ognuna funziona con ogni upscaler.",
+-        "setting.frame_generator.about.native": "Scegli NVIDIA DLSS, AMD FSR o Intel XeSS-FG (2×). XeSS-FG richiede libxess_fg.dll e libxell.dll accanto all’eseguibile di Native e l’upscaling FSR o DLSS.",
++        "setting.frame_generator.about.native": "Scegli NVIDIA DLSS, AMD FSR o Intel XeSS-FG (2×). XeSS-FG richiede libxess_fg.dll e libxell.dll accanto all’eseguibile di Native e l’upscaling FSR, DLSS o XeSS SR.",
+         "setting.frame_generator.label": "Tipo di frame gen",
+         "setting.frame_rate.about": "Frame al secondo a cui punta il gioco: l'intervallo tra i frame che richiede e il passo minimo del suo orologio di gioco.",
+         "setting.frame_rate.label": "Limite di frame rate",
+diff --git a/locales/pl.json b/locales/pl.json
+index ba848eab52c39a7666a4c612eb8c9eb44809e26c..431471fcfd7ca96168babc4e875a150c1b53f44a 100644
+--- a/locales/pl.json
++++ b/locales/pl.json
+@@ -272,7 +272,7 @@
+         "look.fg_state.makes": "Generowanie klatek: {0}x przez {1}",
+         "look.fg_state.streamline": "Generowanie klatek: {0}x przez Streamline",
+         "look.fg_state.next_start": "{0} zadziała od następnego uruchomienia",
+-        "look.fg_state.needs_upscaler": "wymaga DLSS lub FSR jako upscalera: ten z gry nie podaje potrzebnych danych",
++        "look.fg_state.needs_upscaler": "wymaga DLSS, FSR lub XeSS SR jako upscalera: ten z gry nie podaje potrzebnych danych",
+         "look.fg_state.needs_card": "wymaga RTX 40 lub 50; nie brakuje żadnego pliku. Na tej karcie działa generowanie FSR",
+         "look.fg_state.gpu_scheduling": "planowanie procesora GPU z akceleracją sprzętową jest wyłączone w Windows, a Streamline go wymaga. Włącz je w Ustawienia > System > Ekran > Grafika i uruchom komputer ponownie",
+         "look.fg_state.needs_amd": "brakuje plików AMD. Zamknij grę i pobierz je w launcherze Suspect: Grafika > Pliki DLSS i FSR > AMD FSR",
+@@ -1243,10 +1243,10 @@
+         "setting.first_person.about": "Widok oczami postaci, pieszo i w pojeździe (gra go zawiera, ale żadne jej sterowanie go nie włącza). F7 również go przełącza. Tylko wersja gry 1.0.2.1.",
+         "setting.first_person.label": "Widok z pierwszej osoby",
+         "setting.frame_generation.about": "Klatki generowane między klatkami gry: od jednej do pięciu na każdą (2x do 6x; FSR i DittoSR generują jedną). Wymaga skalowania DLSS, FSR lub DittoSR.",
+-        "setting.frame_generation.about.native": "Klatki generowane między klatkami gry: z DLSS od jednej do pięciu na każdą (2x do 6x), zależnie od karty; FSR generuje jedną (2x). Wymaga DLSS lub FSR jako skalera.",
++        "setting.frame_generation.about.native": "Klatki generowane między klatkami gry: z DLSS od jednej do pięciu na każdą (2x do 6x), zależnie od karty; FSR generuje jedną (2x). Wymaga DLSS, FSR lub XeSS SR jako skalera.",
+         "setting.frame_generation.label": "Generowanie klatek",
+         "setting.frame_generator.about": "Co generuje klatki między klatkami gry: generowanie klatek NVIDIA DLSS, AMD FSR, MVFG, własne generowanie warstwy (dowolna karta, do 6x) lub DittoSR (frame_gen=1 w jego pliku ini). Każde działa z każdym skalerem.",
+-        "setting.frame_generator.about.native": "Wybierz NVIDIA DLSS, AMD FSR lub Intel XeSS-FG (2×). XeSS-FG wymaga plików libxess_fg.dll i libxell.dll obok pliku wykonywalnego Native oraz skalowania FSR lub DLSS.",
++        "setting.frame_generator.about.native": "Wybierz NVIDIA DLSS, AMD FSR lub Intel XeSS-FG (2×). XeSS-FG wymaga plików libxess_fg.dll i libxell.dll obok pliku wykonywalnego Native oraz skalowania FSR, DLSS lub XeSS SR.",
+         "setting.frame_generator.label": "Typ frame gen",
+         "setting.frame_rate.about": "Docelowa liczba klatek na sekundę gry: ustala żądany interwał klatki i najmniejszy krok zegara gry.",
+         "setting.frame_rate.label": "Limit klatek",
+diff --git a/locales/pt-BR.json b/locales/pt-BR.json
+index 1ad4c1895bcb098c30efe749f8e448ac46f5dbb4..2142ccc2490b6b9d928b973727f4e1e1a885461b 100644
+--- a/locales/pt-BR.json
++++ b/locales/pt-BR.json
+@@ -272,7 +272,7 @@
+         "look.fg_state.makes": "Geração de quadros: {0}x com {1}",
+         "look.fg_state.streamline": "Geração de quadros: {0}x com Streamline",
+         "look.fg_state.next_start": "a de {0} vale a partir da próxima inicialização",
+-        "look.fg_state.needs_upscaler": "precisa de DLSS ou FSR como upscaler: o do jogo não fornece os dados necessários",
++        "look.fg_state.needs_upscaler": "precisa de DLSS, FSR ou XeSS SR como upscaler: o do jogo não fornece os dados necessários",
+         "look.fg_state.needs_card": "precisa de uma RTX 40 ou 50; não falta nenhum arquivo. Nesta placa funciona a do FSR",
+         "look.fg_state.gpu_scheduling": "o agendamento de GPU acelerado por hardware está desativado no Windows, e o Streamline precisa dele. Ative em Configurações > Sistema > Tela > Elementos gráficos e reinicie o PC",
+         "look.fg_state.needs_amd": "faltam os arquivos da AMD. Feche o jogo e baixe-os no launcher do Suspect: Gráficos > Arquivos de DLSS e FSR > AMD FSR",
+@@ -1243,10 +1243,10 @@
+         "setting.first_person.about": "A visão dos olhos do personagem, a pé e dirigindo (o jogo tem essa vista, mas nenhum controle a alcança). F7 também alterna. Somente na build 1.0.2.1.",
+         "setting.first_person.label": "Visão em primeira pessoa",
+         "setting.frame_generation.about": "Quadros gerados entre os quadros do jogo: um, dois ou três para cada quadro (2x a 4x; o FSR cria um). Requer upscaling DLSS ou FSR.",
+-        "setting.frame_generation.about.native": "Quadros gerados entre os quadros do jogo: com DLSS, de um a cinco para cada um (2x a 6x), conforme a placa permite; o FSR gera um (2x). Requer DLSS ou FSR como upscaler.",
++        "setting.frame_generation.about.native": "Quadros gerados entre os quadros do jogo: com DLSS, de um a cinco para cada um (2x a 6x), conforme a placa permite; o FSR gera um (2x). Requer DLSS, FSR ou XeSS SR como upscaler.",
+         "setting.frame_generation.label": "Geração de quadros",
+         "setting.frame_generator.about": "O que gera os quadros entre os quadros do jogo: geração de quadros NVIDIA DLSS ou AMD FSR. Ambas funcionam com qualquer upscaler.",
+-        "setting.frame_generator.about.native": "Escolha NVIDIA DLSS, AMD FSR ou Intel XeSS-FG (2×). O XeSS-FG exige libxess_fg.dll e libxell.dll junto ao executável do Native e escalonamento com FSR ou DLSS.",
++        "setting.frame_generator.about.native": "Escolha NVIDIA DLSS, AMD FSR ou Intel XeSS-FG (2×). O XeSS-FG exige libxess_fg.dll e libxell.dll junto ao executável do Native e escalonamento com FSR, DLSS ou XeSS SR.",
+         "setting.frame_generator.label": "Tipo de geração de quadros",
+         "setting.frame_rate.about": "Quadros por segundo que o jogo pretende atingir: o intervalo de quadros solicitado e o menor incremento do relógio do jogo.",
+         "setting.frame_rate.label": "Limite de quadros",
+diff --git a/locales/ru.json b/locales/ru.json
+index 8aad57c6724d170b603422b88b9ba80216f2438b..56e1cc1836ebada1c4c1ec882a99f2f37e7bdfa1 100644
+--- a/locales/ru.json
++++ b/locales/ru.json
+@@ -270,7 +270,7 @@
+     "look.fg_state.makes": "Генерация кадров: {0}x через {1}",
+     "look.fg_state.streamline": "Генерация кадров: {0}x через Streamline",
+     "look.fg_state.next_start": "{0} заработает со следующего запуска",
+-    "look.fg_state.needs_upscaler": "нужен DLSS или FSR в качестве апскейлера: встроенный в игру не даёт нужных данных",
++    "look.fg_state.needs_upscaler": "нужен DLSS, FSR или XeSS SR в качестве апскейлера: встроенный в игру не даёт нужных данных",
+     "look.fg_state.needs_card": "нужна RTX 40 или 50; все файлы на месте. На этой видеокарте работает генерация FSR",
+     "look.fg_state.gpu_scheduling": "в Windows выключено планирование графического процессора с аппаратным ускорением, а Streamline оно нужно. Включите его: Параметры > Система > Дисплей > Графика, и перезагрузите ПК",
+     "look.fg_state.needs_amd": "нет файлов AMD. Закройте игру и скачайте их в лаунчере Suspect: Графика > Файлы DLSS и FSR > AMD FSR",
+@@ -1241,10 +1241,10 @@
+     "setting.first_person.about": "Вид от первого лица пешком и в авто (встроен в игру, но без штатной кнопки). Также переключается по F7. Только билд 1.0.2.1.",
+     "setting.first_person.label": "Вид от 1-го лица",
+     "setting.frame_generation.about": "Дополнительные кадры между реальными: от 1 до 5 на каждый кадр (от 2x до 6x; FSR и DittoSR делают 1). Требует DLSS, FSR или DittoSR.",
+-    "setting.frame_generation.about.native": "Дополнительные кадры между кадрами игры: с DLSS от 1 до 5 на каждый (от 2x до 6x), сколько позволяет видеокарта; FSR делает 1 (2x). Требуется апскейлер DLSS или FSR.",
++    "setting.frame_generation.about.native": "Дополнительные кадры между кадрами игры: с DLSS от 1 до 5 на каждый (от 2x до 6x), сколько позволяет видеокарта; FSR делает 1 (2x). Требуется апскейлер DLSS, FSR или XeSS SR.",
+     "setting.frame_generation.label": "Генерация кадров",
+     "setting.frame_generator.about": "Чем генерировать кадры: NVIDIA DLSS FG, AMD FSR, MVFG (встроенный, любая карта, до 6x) или DittoSR (frame_gen=1 в ini). Работает с любым апскейлером.",
+-    "setting.frame_generator.about.native": "Выберите NVIDIA DLSS, AMD FSR или Intel XeSS-FG (2×). Для XeSS-FG нужны libxess_fg.dll и libxell.dll рядом с исполняемым файлом Native и масштабирование FSR или DLSS.",
++    "setting.frame_generator.about.native": "Выберите NVIDIA DLSS, AMD FSR или Intel XeSS-FG (2×). Для XeSS-FG нужны libxess_fg.dll и libxell.dll рядом с исполняемым файлом Native и масштабирование FSR, DLSS или XeSS SR.",
+     "setting.frame_generator.label": "Тип генерации кадров",
+     "setting.frame_rate.about": "Целевой лимит кадров в секунду: задаёт интервал кадра и минимальный шаг игрового таймера.",
+     "setting.frame_rate.label": "Ограничение частоты кадров",
+diff --git a/locales/tr.json b/locales/tr.json
+index a6c656c6feb5b5e563f334a32e48fde99853dbfe..4d07c5f0f2496ce38b2c3f32abf33a308b1e0f9f 100644
+--- a/locales/tr.json
++++ b/locales/tr.json
+@@ -273,7 +273,7 @@
+         "look.fg_state.makes": "Kare üretimi: {0}x ({1})",
+         "look.fg_state.streamline": "Kare üretimi: {0}x (Streamline)",
+         "look.fg_state.next_start": "{0} bir sonraki başlatmada geçerli olur",
+-        "look.fg_state.needs_upscaler": "ölçekleyici olarak DLSS veya FSR gerekir: oyununki gerekli verileri vermiyor",
++        "look.fg_state.needs_upscaler": "ölçekleyici olarak DLSS, FSR veya XeSS SR gerekir: oyununki gerekli verileri vermiyor",
+         "look.fg_state.needs_card": "RTX 40 veya 50 gerekir; eksik dosya yok. Bu kartta FSR kare üretimi çalışır",
+         "look.fg_state.gpu_scheduling": "Windows’ta donanım hızlandırmalı GPU zamanlaması kapalı ve Streamline buna ihtiyaç duyuyor. Ayarlar > Sistem > Ekran > Grafik bölümünden açıp bilgisayarı yeniden başlatın",
+         "look.fg_state.needs_amd": "AMD dosyaları eksik. Oyunu kapatıp Suspect başlatıcısından indirin: Grafikler > DLSS ve FSR dosyaları > AMD FSR",
+@@ -1244,10 +1244,10 @@
+         "setting.first_person.about": "Karakterin gözünden görünüm, yürürken ve sürerken (oyunda var ama hiçbir kontrol açmıyor). F7 de değiştirir. Yalnızca oyun sürümü 1.0.2.1.",
+         "setting.first_person.label": "Birinci şahıs görünümü",
+         "setting.frame_generation.about": "Oyun kareleri arasına eklenen kare sayısı: 1 ila 3 (2x–4x; FSR 1 kare üretir). DLSS veya FSR gerekir.",
+-        "setting.frame_generation.about.native": "Oyunun kareleri arasına eklenen kareler: DLSS ile her kareye 1 ila 5 (2x–6x), kartın izin verdiği kadar; FSR 1 kare üretir (2x). Ölçekleyici olarak DLSS veya FSR gerekir.",
++        "setting.frame_generation.about.native": "Oyunun kareleri arasına eklenen kareler: DLSS ile her kareye 1 ila 5 (2x–6x), kartın izin verdiği kadar; FSR 1 kare üretir (2x). Ölçekleyici olarak DLSS, FSR veya XeSS SR gerekir.",
+         "setting.frame_generation.label": "Kare üretimi",
+         "setting.frame_generator.about": "Ara kare üreteci: NVIDIA DLSS veya AMD FSR. Her iki ölçekleyiciyle de çalışır.",
+-        "setting.frame_generator.about.native": "NVIDIA DLSS, AMD FSR veya Intel XeSS-FG (2×) seçin. XeSS-FG için Native çalıştırılabilir dosyasının yanında libxess_fg.dll ve libxell.dll bulunmalı ve FSR veya DLSS ile ölçekleme kullanılmalıdır.",
++        "setting.frame_generator.about.native": "NVIDIA DLSS, AMD FSR veya Intel XeSS-FG (2×) seçin. XeSS-FG için Native çalıştırılabilir dosyasının yanında libxess_fg.dll ve libxell.dll bulunmalı ve FSR, DLSS veya XeSS SR ile ölçekleme kullanılmalıdır.",
+         "setting.frame_generator.label": "Kare oluşturma türü",
+         "setting.frame_rate.about": "Oyunun hedeflediği saniyedeki kare sayısı: kare aralığını ve saat adımını belirler.",
+         "setting.frame_rate.label": "Kare hızı sınırı",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index b4b79565df801faa7504ec2ee37254a817aab1f9..713eb9c7b1c175768ebc980ddc18d7b74a1c031a 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -276,7 +276,7 @@
+         "look.fg_state.makes": "帧生成：{0}x（{1}）",
+         "look.fg_state.streamline": "帧生成：{0}x（Streamline）",
+         "look.fg_state.next_start": "{0} 将在下次启动时生效",
+-        "look.fg_state.needs_upscaler": "需要使用 DLSS 或 FSR 作为超分辨率：游戏自带的不提供所需数据",
++        "look.fg_state.needs_upscaler": "需要使用 DLSS、FSR 或 XeSS SR 作为超分辨率：游戏自带的不提供所需数据",
+         "look.fg_state.needs_card": "需要 RTX 40 或 50 显卡，文件并没有缺失。此显卡可以使用 FSR 帧生成",
+         "look.fg_state.gpu_scheduling": "Windows 中的硬件加速 GPU 计划已关闭，而 Streamline 需要它。请在“设置 > 系统 > 屏幕 > 显示卡”中开启并重启电脑",
+         "look.fg_state.needs_amd": "缺少 AMD 的文件。请关闭游戏，在 Suspect 启动器中下载：图形 > DLSS 和 FSR 文件 > AMD FSR",
+@@ -1247,10 +1247,10 @@
+         "setting.first_person.about": "以角色视角观看，步行和驾驶时均可（游戏自带但没有按键可开启）。也可按 F7 切换。仅限游戏版本 1.0.2.1。",
+         "setting.first_person.label": "第一人称视角",
+         "setting.frame_generation.about": "在游戏帧之间生成 1 到 3 帧（2x 到 4x，FSR 固定生成 1 帧）。需开启 DLSS 或 FSR 超分。",
+-        "setting.frame_generation.about.native": "在游戏帧之间生成的画面：DLSS 每帧生成 1 到 5 帧（2x 到 6x），取决于显卡；FSR 生成 1 帧（2x）。需使用 DLSS 或 FSR 超分。",
++        "setting.frame_generation.about.native": "在游戏帧之间生成的画面：DLSS 每帧生成 1 到 5 帧（2x 到 6x），取决于显卡；FSR 生成 1 帧（2x）。需使用 DLSS、FSR 或 XeSS SR 超分。",
+         "setting.frame_generation.label": "帧生成",
+         "setting.frame_generator.about": "选择生成中间帧的技术：NVIDIA DLSS 帧生成或 AMD FSR。两者可与任意超分搭配。",
+-        "setting.frame_generator.about.native": "选择 NVIDIA DLSS、AMD FSR 或 Intel XeSS-FG（2×）。使用 XeSS-FG 时，请将 libxess_fg.dll 和 libxell.dll 放在 Native 可执行文件所在的目录，并启用 FSR 或 DLSS 超分辨率。",
++        "setting.frame_generator.about.native": "选择 NVIDIA DLSS、AMD FSR 或 Intel XeSS-FG（2×）。使用 XeSS-FG 时，请将 libxess_fg.dll 和 libxell.dll 放在 Native 可执行文件所在的目录，并启用 FSR、DLSS 或 XeSS SR 超分辨率。",
+         "setting.frame_generator.label": "帧生成类型",
+         "setting.frame_rate.about": "游戏目标每秒帧数：决定请求的帧间隔与游戏时钟最小步长。",
+         "setting.frame_rate.label": "帧率上限",
+diff --git a/locales/zh-TW.json b/locales/zh-TW.json
+index 99c12ff3b1f708945bc04c185a91e5f84b7bef00..0168119ff43ea32881dd32ca319622d4f888aa1b 100644
+--- a/locales/zh-TW.json
++++ b/locales/zh-TW.json
+@@ -275,7 +275,7 @@
+         "look.fg_state.makes": "影格生成：{0}x（{1}）",
+         "look.fg_state.streamline": "影格生成：{0}x（Streamline）",
+         "look.fg_state.next_start": "{0} 將在下次啟動時生效",
+-        "look.fg_state.needs_upscaler": "需要使用 DLSS 或 FSR 作為超解析度：遊戲內建的不提供所需資料",
++        "look.fg_state.needs_upscaler": "需要使用 DLSS、FSR 或 XeSS SR 作為超解析度：遊戲內建的不提供所需資料",
+         "look.fg_state.needs_card": "需要 RTX 40 或 50 顯示卡，檔案並沒有缺少。此顯示卡可以使用 FSR 影格生成",
+         "look.fg_state.gpu_scheduling": "Windows 中的硬體加速 GPU 排程已關閉，而 Streamline 需要它。請在「設定 > 系統 > 顯示器 > 圖形」中開啟並重新啟動電腦",
+         "look.fg_state.needs_amd": "缺少 AMD 的檔案。請關閉遊戲，在 Suspect 啟動器中下載：图形 > DLSS 和 FSR 文件 > AMD FSR",
+@@ -1246,10 +1246,10 @@
+         "setting.first_person.about": "以角色視角觀看，步行和駕駛時皆可（遊戲內建但沒有按鍵可開啟）。也可按 F7 切換。僅限遊戲版本 1.0.2.1。",
+         "setting.first_person.label": "第一人稱視角",
+         "setting.frame_generation.about": "在遊戲幀之間生成 1 到 3 幀（2x 到 4x，FSR 固定生成 1 幀）。需開啟 DLSS 或 FSR 超分。",
+-        "setting.frame_generation.about.native": "在遊戲畫格之間生成的畫面：DLSS 每格生成 1 到 5 格（2x 到 6x），視顯示卡而定；FSR 生成 1 格（2x）。需使用 DLSS 或 FSR 超分。",
++        "setting.frame_generation.about.native": "在遊戲畫格之間生成的畫面：DLSS 每格生成 1 到 5 格（2x 到 6x），視顯示卡而定；FSR 生成 1 格（2x）。需使用 DLSS、FSR 或 XeSS SR 超分。",
+         "setting.frame_generation.label": "幀生成",
+         "setting.frame_generator.about": "選擇生成中間幀的技術：NVIDIA DLSS 幀生成或 AMD FSR。兩者可與任意超分搭配。",
+-        "setting.frame_generator.about.native": "選擇 NVIDIA DLSS、AMD FSR 或 Intel XeSS-FG（2×）。使用 XeSS-FG 時，請將 libxess_fg.dll 和 libxell.dll 放在 Native 執行檔所在的資料夾，並啟用 FSR 或 DLSS 超解析度。",
++        "setting.frame_generator.about.native": "選擇 NVIDIA DLSS、AMD FSR 或 Intel XeSS-FG（2×）。使用 XeSS-FG 時，請將 libxess_fg.dll 和 libxell.dll 放在 Native 執行檔所在的資料夾，並啟用 FSR、DLSS 或 XeSS SR 超解析度。",
+         "setting.frame_generator.label": "畫格生成類型",
+         "setting.frame_rate.about": "遊戲目標每秒幀數：決定請求的幀間隔與遊戲時鐘最小步長。",
+         "setting.frame_rate.label": "幀率上限",
+diff --git a/native/crates/suspect-pc/src/panels/f1/base/settings.rs b/native/crates/suspect-pc/src/panels/f1/base/settings.rs
+index 2b5441449ad2a347f98ffd46963688f9c7f2797c..156a3fa3fcad069d0e21c1100dd055a8bc532ad3 100644
+--- a/native/crates/suspect-pc/src/panels/f1/base/settings.rs
++++ b/native/crates/suspect-pc/src/panels/f1/base/settings.rs
+@@ -560,7 +560,7 @@ const SUSPECTS: &[Setting] = &[
+         key: "frame_generation",
+         page: Page::Picture,
+         label: "Frame generation",
+-        about: "Pictures generated between the game's frames: with DLSS one to five to each (2x to 6x), as many as the card can; FSR makes one (2x). Needs DLSS or FSR as the upscaler.",
++        about: "Pictures generated between the game's frames: with DLSS one to five to each (2x to 6x), as many as the card can; FSR makes one (2x). Needs DLSS, FSR or XeSS SR as the upscaler.",
+         target: Target::FrameGeneration,
+         choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
+         when: When::Now,
+@@ -570,7 +570,7 @@ const SUSPECTS: &[Setting] = &[
+         key: "frame_generator",
+         page: Page::Picture,
+         label: "Frame generator",
+-        about: "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR or DLSS upscaling.",
++        about: "Choose NVIDIA DLSS, AMD FSR or Intel XeSS-FG (2×). XeSS-FG needs libxess_fg.dll and libxell.dll beside the Native executable and FSR, DLSS or XeSS SR upscaling.",
+         target: Target::FrameGenerator,
+         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+         when: When::Now,
+diff --git a/native/crates/suspect-pc/src/panels/words.rs b/native/crates/suspect-pc/src/panels/words.rs
+index eb084df3c9985f0e606a0260dbdae095b5dcf685..7ce71ff8c53f869466edce19a3e26a742acb9a03 100644
+--- a/native/crates/suspect-pc/src/panels/words.rs
++++ b/native/crates/suspect-pc/src/panels/words.rs
+@@ -47,7 +47,7 @@ const STATES: &[(&str, &str)] = &[
+     ("Frame generation: {}x by {}", "look.fg_state.makes"),
+     ("Frame generation: {}x, by Streamline", "look.fg_state.streamline"),
+     ("{}'s counts from the next start on", "look.fg_state.next_start"),
+-    ("it needs DLSS or FSR as the upscaler: the game's own does not say what is needed of a frame", "look.fg_state.needs_upscaler"),
++    ("it needs DLSS, FSR or XeSS SR as the upscaler: the game's own does not say what is needed of a frame", "look.fg_state.needs_upscaler"),
+     ("it needs an RTX 40 or 50, and nothing is missing here. FSR's frame generation runs on this card", "look.fg_state.needs_card"),
+     (
+         "Hardware-accelerated GPU scheduling is off in Windows, and Streamline needs it. Turn it on in Windows' Settings > System > Display > Graphics and restart the PC",
+diff --git a/native/crates/suspect-pc/src/render/generate.rs b/native/crates/suspect-pc/src/render/generate.rs
+index 4f8352b60e7b841153b7d7f988c7d1adeed8b457..7da072a4864c2158bfba111e8704e9163ffb02d0 100644
+--- a/native/crates/suspect-pc/src/render/generate.rs
++++ b/native/crates/suspect-pc/src/render/generate.rs
+@@ -212,7 +212,7 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
+ }
+
+ /// Why there is none while the engine makes its picture as large as the screen itself.
+-const OWN: &str = "it needs DLSS or FSR as the upscaler: the game's own does not say what is needed of a frame";
++const OWN: &str = "it needs DLSS, FSR or XeSS SR as the upscaler: the game's own does not say what is needed of a frame";
+
+ /// How many are made to each frame, or why none.
+ pub(super) fn wanted() -> Result<u32, String> {
