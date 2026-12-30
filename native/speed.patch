@@ -5733,3 +5733,500 @@ index f9ecf520e45e71aceb794c809aeb2df5233ffe01..d2b162b8a180c06c6842ebd736c6c818
  #[test]
  fn the_files_begin_as_they_always_did() {
      let known = "6c617270206473746f726167650000009d0b9d21a667708c5cda017b7d0f3032254d62bbd8b3cda79a9e148b2c1da4b2";
+From 633db623d871b21acd81e84864a8de9fbbf2986c Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Wed, 30 Dec 2026 00:24:10 -0600
+Subject: [PATCH] Native: try compact mesh output on Arc B580 by request
+
+Allow SUSPECT_NATIVE_B580_PACK=1 on Intel 8086:e20b only when the
+reported maximum wave width is 32. Reuse the mesh pairs, narrower
+outputs and lean passes from speed.patch, not the NVIDIA vendor path.
+Preserve Intel barycentrics, replacement shaders and register bindings.
+A maximum of 32 is not a guarantee of 32 active lanes.
+
+Use a distinct b580-32 pack tag and work versions. Do not import an
+untagged prior pack into the trial. Unset the variable to go back.
+This is a hardware experiment, not a benchmark or a device-loss fix.
+
+Co-authored-by: Codex <codex@openai.com>
+---
+ apps/suspect/src/native/card.rs               | 22 ++++-
+ apps/suspect/src/native/making.rs             | 34 +++++++-
+ crates/suspect-pack/src/lib.rs                | 86 +++++++++++++++++--
+ crates/suspect-pack/src/main.rs               | 35 +++++++-
+ crates/suspect-pack/src/ours.rs               | 10 ++-
+ crates/suspect-pack/tests/environment.rs      |  2 +-
+ crates/suspect-shader/kept/converter.txt      |  2 +-
+ .../src/emit/bitcode/opt/lean.rs              |  4 +-
+ crates/suspect-shader/src/emit/shader.rs      | 32 ++++++-
+ native/docs/PC_RENDER.md                      |  1 +
+ 10 files changed, 207 insertions(+), 21 deletions(-)
+
+diff --git a/apps/suspect/src/native/card.rs b/apps/suspect/src/native/card.rs
+index 557615392511e2c13c50e1c08f70eef4c88a1322..e3fec688cf9f2ecd39a0a23c01bd51b0f161d0dc 100644
+--- a/apps/suspect/src/native/card.rs
++++ b/apps/suspect/src/native/card.rs
+@@ -121,6 +121,10 @@ pub(super) fn kind(card: &str) -> &str {
+     card.rsplit_once(KIND).map_or("", |c| c.1)
+ }
+
++fn b580_pack(maker: u32, number: u32, lanes: Option<u32>, request: Option<&str>) -> bool {
++    maker == 0x8086 && number == 0xe20b && lanes == Some(32) && request == Some("1")
++}
++
+ /// The kind of a card, by its maker's number and its own and the most lanes of a wave it runs, as Darner tells its converter.
+ fn kind_of(maker: u32, number: u32, device: &ID3D12Device, rays: bool) -> suspect_pack::Card {
+     let mut waves = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+@@ -133,7 +137,9 @@ fn kind_of(maker: u32, number: u32, device: &ID3D12Device, rays: bool) -> suspec
+     let fixes = std::env::var("SUSPECT_NATIVE_AMD_FIXES").is_ok_and(|v| v.trim() == "1");
+     let tries = suspect_pack::tries(std::env::var("SUSPECT_NATIVE_RADEON_TRY").ok().as_deref()) | suspect_pack::tries(fixes.then_some("ballots"));
+     let tries = if amd { tries } else { 0 };
+-    suspect_pack::Card { nvidia: maker == 0x10de, amd, rdna2, going_on, lanes: if known { waves.WaveLaneCountMax } else { 32 }, rays, tries }
++    let lanes = known.then_some(waves.WaveLaneCountMax);
++    let b580 = b580_pack(maker, number, lanes, std::env::var("SUSPECT_NATIVE_B580_PACK").ok().as_deref());
++    suspect_pack::Card { nvidia: maker == 0x10de, amd, b580, rdna2, going_on, lanes: lanes.unwrap_or(32), rays, tries }
+ }
+
+ fn read(said: &str) -> Option<Result<String>> {
+@@ -307,6 +313,20 @@ fn find() -> Result<String, String> {
+ mod tests {
+     use super::*;
+
++    #[test]
++    fn arc70_requires_opt_in_device_and_a_known_maximum() {
++        let on = Some("1");
++        assert!(b580_pack(0x8086, 0xe20b, Some(32), on));
++        for lanes in [None, Some(16), Some(64)] {
++            assert!(!b580_pack(0x8086, 0xe20b, lanes, on));
++        }
++        for request in [None, Some(""), Some("0"), Some("true")] {
++            assert!(!b580_pack(0x8086, 0xe20b, Some(32), request));
++        }
++        assert!(!b580_pack(0x8086, 0xe20c, Some(32), on));
++        assert!(!b580_pack(0x10de, 0xe20b, Some(32), on));
++    }
++
+     #[test]
+     fn a_card_is_told_all_it_lacks() {
+         assert_eq!(Can::default().lacks().len(), 5);
+diff --git a/apps/suspect/src/native/making.rs b/apps/suspect/src/native/making.rs
+index a2468b6fce1a0bf620e6b4a69cbcb7ad925b0328..c24fa54c27bd127ac5d3d1cb46811b8a824ef24f 100644
+--- a/apps/suspect/src/native/making.rs
++++ b/apps/suspect/src/native/making.rs
+@@ -153,10 +153,19 @@ const SPARE: u64 = 1 << 30;
+ /// of the heavy mesh programs and shorter compute programs: 6 there is 106. So far apart that no file made without them is ever the version before
+ /// ([`Step::before`]), whatever the number there is.
+ const SHORTER: u32 = 100;
++// Work folders use a version and only the beginning of the game hash, not the card word.
++const B580: u32 = 200;
++
++fn b580_pack(build: &str) -> bool {
++    build.split_once(' ').is_some_and(|b| b.1.starts_with("b580-"))
++}
+
+ impl Step {
+     /// This step's number for the kind of card `build` names.
+     fn version(&self, build: &str) -> u32 {
++        if b580_pack(build) {
++            return B580 + self.version;
++        }
+         let nvidia = build.split_once(' ').is_some_and(|b| b.1.starts_with("nvidia-"));
+         if !nvidia { self.version } else if [STEPS[0].file, MORE[0].file].contains(&self.file) { self.nvidia + SHORTER } else { self.nvidia }
+     }
+@@ -199,7 +208,8 @@ impl Step {
+     /// (One without a note was put there by hand, as before there were notes.)
+     fn is_there(&self, folder: &Path, build: &str) -> bool {
+         let Some(bytes) = self.whole(&folder.join(self.file)).filter(|_| !self.damaged(folder).exists()) else { return false };
+-        std::fs::read_to_string(self.note(folder)).map_or(true, |note| note.trim() == self.from(build, bytes))
++        // Manual packs predate this optional profile; only select it with its own receipt.
++        std::fs::read_to_string(self.note(folder)).map_or(!b580_pack(build), |note| note.trim() == self.from(build, bytes))
+     }
+ }
+
+@@ -420,6 +430,28 @@ mod tests {
+         assert!(new[0].before(&folder, &nvidia).is_none());
+     }
+
++    #[test]
++    fn arc70_separates_work_and_receipts_in_both_directions() {
++        let at = Scratch::new("arc70");
++        let [arc, other, geforce] = ["b580-32", "other-32", "nvidia-32"].map(|c| format!("{GAME} {c}"));
++        for step in [&STEPS[0], &MORE[0], &RAW[0]] {
++            assert_ne!(step.work(&at.0, &arc), step.work(&at.0, &other));
++            assert_ne!(step.work(&at.0, &arc), step.work(&at.0, &geforce));
++            let bytes = b"HUSTLER2 and some programs";
++            std::fs::write(at.0.join(step.file), bytes).unwrap();
++            assert!(step.is_there(&at.0, &other), "legacy manual pack");
++            assert!(!step.is_there(&at.0, &arc), "an unmarked pack must not become a B580 pack");
++            for (from, to) in [(&arc, &other), (&other, &arc), (&geforce, &arc)] {
++                std::fs::write(step.note(&at.0), step.from(from, bytes.len() as u64)).unwrap();
++                assert!(missing(&at.0, from, std::slice::from_ref(step)).is_empty());
++                assert_eq!(missing(&at.0, to, std::slice::from_ref(step)).len(), 1);
++                assert!(step.before(&at.0, to).is_none());
++            }
++        }
++        assert_eq!((STEPS[0].version(&arc), RAW[0].version(&arc)), (205, 203));
++        assert_eq!((STEPS[0].version(&other), STEPS[0].version(&geforce)), (5, 106));
++    }
++
+     /// Whatever other changes count [`STEPS`] up to: an NVIDIA card's programs from before the shorter ones are never taken for them. Other cards'
+     /// file and the raw one have the number that stands there.
+     #[test]
+diff --git a/crates/suspect-pack/src/lib.rs b/crates/suspect-pack/src/lib.rs
+index e00558b71e833b60ae8e9d363b3bd02713db3911..cf83fd4be5d2934f33ea7a7e0b111eec29bf925b 100644
+--- a/crates/suspect-pack/src/lib.rs
++++ b/crates/suspect-pack/src/lib.rs
+@@ -35,6 +35,8 @@ const ROOM: u64 = 1 << 18;
+ pub struct Card {
+     pub nvidia: bool,
+     pub amd: bool,
++    /// Opt-in Arc B580 pack, not a change of vendor or a promise of fixed-width waves.
++    pub b580: bool,
+     /// AMD's cards of the RX 6000 kind ([`is_rdna2`]), whose driver wants other care than the later ones' (`emit::set_radeon`).
+     pub rdna2: bool,
+     /// One of those whose programs let every lane go on past a kill, as the later cards' do (`SUSPECT_NATIVE_KILLS_GO_ON=1`).
+@@ -79,7 +81,7 @@ pub fn is_rdna2(device: u32) -> bool {
+ impl std::fmt::Display for Card {
+     /// One word, for the name of a file: `nvidia-32`, `amd-64-rdna2`.
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+-        let maker = if self.nvidia { "nvidia" } else if self.amd { "amd" } else { "other" };
++        let maker = if self.nvidia { "nvidia" } else if self.amd { "amd" } else if self.b580 { "b580" } else { "other" };
+         let kind = if !self.amd { "" } else if self.rdna2 { RDNA2 } else { LATER };
+         let on = if self.going_on { GOING_ON } else { "" };
+         write!(f, "{maker}-{}{kind}{on}", self.lanes)?;
+@@ -95,6 +97,9 @@ impl std::str::FromStr for Card {
+
+     fn from_str(word: &str) -> Result<Self, ()> {
+         let (word, rays) = word.strip_suffix(NO_RAYS).map_or((word, true), |word| (word, false));
++        if word.starts_with("b580-") && word != "b580-32" {
++            return Err(());
++        }
+         let (word, tries) = match word.split_once(TRIES) {
+             Some((word, tries)) => (word, tries.parse().map_err(|_| ())?),
+             None => (word, 0),
+@@ -107,7 +112,9 @@ impl std::str::FromStr for Card {
+             return Err(());
+         }
+         let lanes = lanes.parse().map_err(|_| ())?;
+-        matches!(maker, "nvidia" | "amd" | "other").then_some(Self { nvidia: maker == "nvidia", amd: maker == "amd", rdna2, going_on, lanes, rays, tries }).ok_or(())
++        matches!(maker, "nvidia" | "amd" | "other" | "b580")
++            .then_some(Self { nvidia: maker == "nvidia", amd: maker == "amd", b580: maker == "b580", rdna2, going_on, lanes, rays, tries })
++            .ok_or(())
+     }
+ }
+
+@@ -227,8 +234,7 @@ pub fn set_card(card: Card) {
+     // (Intel's Arc A series has none, and refused two programs in five for asking.)
+     emit::set_host_sparing_barycentrics(!card.nvidia && !card.amd);
+     emit::set_host_max_wave(card.lanes);
+-    // (Compared with a ready pack's on this kind of card alone.)
+-    emit::set_lean(card.nvidia);
++    emit::set_lean(compact(card));
+     handed::set_tight(tight_for(card));
+     // (Without them such a card refuses a program that has one, whatever else that does.)
+     emit::set_host_ray_queries(card.rays);
+@@ -579,17 +585,22 @@ impl Half<'_> {
+     }
+ }
+
++/// Only the B580 trial shares the three optimizations with NVIDIA. Keep vendor workarounds separate.
++fn compact(card: Card) -> bool {
++    card.nvidia || card.b580 && !card.amd && card.lanes == 32
++}
++
+ /// Whether each mesh program gets a form for every set of values that is read behind it, and one for passes without a pixel program, not only those
+ /// that hand on more than a host's may: what nobody reads takes room on the card, and fewer triangles are at work at once
+-/// ([`handed::tight`] makes them smaller still). For NVIDIA's cards, where it is measured; `SUSPECT_PACK_ALL_PAIRS=1` or `0` says it for any.
++/// ([`handed::tight`] makes them smaller still). Measured on NVIDIA; the B580 trial starts with the same list; `SUSPECT_PACK_ALL_PAIRS=1` or `0` says it for any.
+ fn all_pairs(card: Card) -> bool {
+     static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+-    ASKED.get_or_init(|| std::env::var("SUSPECT_PACK_ALL_PAIRS").ok().map(|v| v.trim() == "1")).unwrap_or(card.nvidia)
++    ASKED.get_or_init(|| std::env::var("SUSPECT_PACK_ALL_PAIRS").ok().map(|v| v.trim() == "1")).unwrap_or(compact(card))
+ }
+
+ /// Whether [`handed::tight`] holds for this card's programs: measured on NVIDIA's.
+ fn tight_for(card: Card) -> bool {
+-    card.nvidia
++    compact(card)
+ }
+
+ /// The mesh programs that take the card the most time, by drives through the city: a form for each set of values costs room in the pack, and the
+@@ -938,7 +949,8 @@ pub fn make<C: AsRef<[u8]> + Sync>(
+     check: Check<'_>,
+     tell: &dyn Fn(u64, u64),
+ ) -> Result<Went, String> {
+-    let before = before.and_then(|path| Before::open(path).ok());
++    // A standalone --before has no card tag; its generic forms must not slip into the trial.
++    let before = before.filter(|_| !card.b580).and_then(|path| Before::open(path).ok());
+     // (The others' programs do not depend on it.)
+     let behind = if card.nvidia {
+         let containers: Vec<(u64, &[u8])> = containers.iter().map(|c| (c.0, c.1.as_ref())).collect();
+@@ -1075,7 +1087,7 @@ fn make_of<C: AsRef<[u8]> + Sync>(
+ mod tests {
+     use super::*;
+
+-    const CARD: Card = Card { nvidia: true, amd: false, rdna2: false, going_on: false, lanes: 32, rays: true, tries: 0 };
++    const CARD: Card = Card { nvidia: true, amd: false, b580: false, rdna2: false, going_on: false, lanes: 32, rays: true, tries: 0 };
+     const AMDS: Card = Card { nvidia: false, amd: true, lanes: 64, ..CARD };
+     /// Which card programs are made for is one thing for the whole process: the tests that say it go one after another.
+     static HOST: Mutex<()> = Mutex::new(());
+@@ -1093,6 +1105,62 @@ mod tests {
+         assert!(tight_for(CARD) && !tight_for(AMDS));
+     }
+
++    #[test]
++    fn arc70_compacts_pairs_and_code_without_impersonating_nvidia() {
++        let _host = host();
++        let arc = "b580-32".parse::<Card>().expect("a separate B580 target");
++        let other = "other-32".parse::<Card>().unwrap();
++        assert_ne!(arc, other);
++        for card in [arc, Card { rays: false, ..arc }] {
++            assert_eq!(card.to_string().parse(), Ok(card));
++            assert!(!card.nvidia && !card.amd && all_pairs(card) && tight_for(card));
++            set_card(card);
++            assert!(emit::lean() && handed::tight() && emit::host_uses_wave32());
++            assert!(emit::host_sparing_barycentrics());
++            assert!(!emit::host_nvidia() && !emit::host_amd());
++            assert_eq!(emit::host_ray_queries(), card.rays);
++        }
++        for bad in ["b580-16", "b580-64", "b580-32-rdna2", "b580-32-try1", "b580-032"] {
++            assert!(bad.parse::<Card>().is_err(), "{bad}");
++        }
++        set_card(other);
++        assert!(!all_pairs(other) && !emit::lean() && !handed::tight());
++        set_card(CARD);
++        assert!(emit::host_nvidia() && emit::lean() && handed::tight());
++    }
++
++    #[test]
++    fn arc70_lean_does_not_change_intel_replacement_or_binding_policy() {
++        let _host = host();
++        let mask = || ours::of(0xf0c9_1b4d_2578_f5bf, HwStage::Cs).unwrap();
++        let translated = 0x0873_f80d_d84a_3c5c;
++        set_card("b580-32".parse().unwrap());
++        assert!(emit::lean());
++        let arc = (ours::has(translated), mask().has_registers());
++        set_card(CARD);
++        assert_eq!(arc, (true, false));
++        assert!(!ours::has(translated) && mask().has_registers());
++    }
++
++    #[test]
++    fn arc70_never_takes_an_ordinary_program_from_an_untagged_previous_pack() {
++        let _host = host();
++        let arc = "b580-32".parse::<Card>().unwrap();
++        let at = Folder::new("b580-before");
++        let old = at.0.join("old.pack");
++        let mut pack = Pack::open(&at.0, CARD).unwrap();
++        let made = Made { bindings: binds(true), ..one(1, Stage::Compute, b"old code") };
++        pack.put(1, &made).unwrap();
++        pack.finish(&old).unwrap();
++        let run = |card| make(&[(1, [0_u8; 4])], card, Some(&old), &at.0, &at.0.join("new.pack"), 1, &|_| Ok(()), &|_, _| {}).unwrap();
++        let other = run("other-32".parse().unwrap());
++        assert_eq!(other.taken, 1);
++        let new = run(arc);
++        assert_eq!((new.taken, new.missing.len()), (0, 1));
++        assert!(at.0.join("list-b580-32").is_file());
++        set_card(CARD);
++    }
++
+     #[test]
+     fn a_kind_of_card_is_one_word() {
+         let all = [CARD, AMDS, Card { rdna2: true, ..AMDS }, Card { rdna2: true, going_on: true, ..AMDS }, Card { nvidia: false, lanes: 16, ..CARD }];
+diff --git a/crates/suspect-pack/src/main.rs b/crates/suspect-pack/src/main.rs
+index e44ab5427f8e957a15cd0019f3ad987bc5d50e78..3dc09142c69c104785a542e87208402ba6fc0e53 100644
+--- a/crates/suspect-pack/src/main.rs
++++ b/crates/suspect-pack/src/main.rs
+@@ -1,4 +1,4 @@
+-//! `make-pack <the game's folder, or a created-shaders.bin> <render.pack> [--check] [--against <a ready pack>] [--threads n] [--amd | --rdna2 | --rdna2-going-on | --other] [--try exits,lanes,numbers,ballots] [--raw] [--before <a pack>]`: makes the pack from
++//! `make-pack <the game's folder, or a created-shaders.bin> <render.pack> [--check] [--against <a ready pack>] [--threads n] [--amd | --rdna2 | --rdna2-going-on | --other | --b580] [--try exits,lanes,numbers,ballots] [--raw] [--before <a pack>]`: makes the pack from
+ //! the game's files or collected containers. `--raw` makes the raw forms alone, for Ray Reconstruction (`render.raw.pack`). `--check` has each program looked at by Microsoft's validator (of the Windows SDK), `--against` says what a
+ //! ready pack has and ours has not (it is only looked at for its list).
+ use std::collections::{BTreeMap, BTreeSet};
+@@ -43,11 +43,22 @@ fn validator() -> Option<PathBuf> {
+     })
+ }
+
++fn check_target(args: &[String]) -> Result<(), String> {
++    if args.iter().any(|a| a == "--b580")
++        && args.iter().any(|a| matches!(a.as_str(), "--amd" | "--rdna2" | "--rdna2-going-on" | "--other" | "--try"))
++    {
++        return Err("--b580 cannot be combined with another target or --try".to_owned());
++    }
++    Ok(())
++}
++
+ fn run() -> Result<(), String> {
+     let (mut files, mut check, mut against, mut threads) = (Vec::new(), false, None, std::thread::available_parallelism().map_or(4, |n| n.get()));
+     let (mut raw, mut before) = (false, None);
+-    let mut card = Card { nvidia: true, amd: false, rdna2: false, going_on: false, lanes: 32, rays: true, tries: 0 };
+-    let mut arguments = std::env::args().skip(1);
++    let mut card = Card { nvidia: true, amd: false, b580: false, rdna2: false, going_on: false, lanes: 32, rays: true, tries: 0 };
++    let args: Vec<_> = std::env::args().skip(1).collect();
++    check_target(&args)?;
++    let mut arguments = args.into_iter();
+     while let Some(a) = arguments.next() {
+         match a.as_str() {
+             "--check" => check = true,
+@@ -60,13 +71,14 @@ fn run() -> Result<(), String> {
+             "--rdna2" => card = Card { nvidia: false, amd: true, rdna2: true, going_on: false, lanes: 64, ..card },
+             "--rdna2-going-on" => card = Card { nvidia: false, amd: true, rdna2: true, going_on: true, lanes: 64, ..card },
+             "--other" => card = Card { nvidia: false, amd: false, lanes: 32, ..card },
++            "--b580" => card = Card { nvidia: false, b580: true, ..card },
+             "--no-rays" => card.rays = false,
+             // (Behind `--amd` or `--rdna2`: `SUSPECT_NATIVE_RADEON_TRY`'s words.)
+             "--try" => card.tries = suspect_pack::tries(arguments.next().as_deref()),
+             _ => files.push(a),
+         }
+     }
+-    let [from, to] = &files[..] else { return Err("make-pack <created-shaders.bin> <render.pack> [--check] [--against <pack>] [--threads n] [--amd | --rdna2 | --rdna2-going-on | --other] [--no-rays] [--raw]".to_owned()) };
++    let [from, to] = &files[..] else { return Err("make-pack <created-shaders.bin> <render.pack> [--check] [--against <pack>] [--threads n] [--amd | --rdna2 | --rdna2-going-on | --other | --b580] [--no-rays] [--raw]".to_owned()) };
+     let of = |e: std::io::Error| format!("{from}: {e}");
+     let containers = if std::path::Path::new(from).is_dir() {
+         if raw { of_game_raw(from.as_ref(), threads) } else { of_game(from.as_ref(), threads) }.map_err(of)?
+@@ -140,3 +152,18 @@ fn main() -> ExitCode {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn arc70_cannot_mix_targets_in_either_order() {
++        for option in ["--amd", "--rdna2", "--rdna2-going-on", "--other", "--try"] {
++            assert!(check_target(&["--b580".into(), option.into()]).is_err());
++            assert!(check_target(&[option.into(), "--b580".into()]).is_err());
++        }
++        assert!(check_target(&["--b580".into(), "--no-rays".into()]).is_ok());
++        assert!(check_target(&["--amd".into(), "--try".into()]).is_ok());
++    }
++}
+diff --git a/crates/suspect-pack/src/ours.rs b/crates/suspect-pack/src/ours.rs
+index 2866a1fff4a3ae4223e19b035b12ea53d01468d1..c5c9613f96cb12d5e946ffe08c9bee55b79fdfee 100644
+--- a/crates/suspect-pack/src/ours.rs
++++ b/crates/suspect-pack/src/ours.rs
+@@ -86,9 +86,15 @@ pub(crate) fn of(hash: u64, stage: HwStage) -> Option<&'static Ours> {
+ /// GPL-3.0-or-later). So an AMD card's pack takes the translation.
+ const SUN: u64 = 0x191e_caed_66ee_a3b1;
+
++// NVIDIA's measured replacements and register layout are not lean compiler passes.
++// Keep the other cards' heap bindings even when they opt in to lean code.
++fn nvidia_forms() -> bool {
++    emit::host_nvidia() && emit::lean()
++}
++
+ /// Whether one of ours stands for program `hash` in this card's pack.
+ pub(crate) fn has(hash: u64) -> bool {
+-    OURS.iter().any(|o| o.hash == hash) && !(emit::lean() && TRANSLATED.contains(&hash)) && !(emit::host_amd() && hash == SUN)
++    OURS.iter().any(|o| o.hash == hash) && !(nvidia_forms() && TRANSLATED.contains(&hash)) && !(emit::host_amd() && hash == SUN)
+ }
+
+ /// Whether a compiled program asks for a card that traces rays out of it.
+@@ -189,7 +195,7 @@ impl Ours {
+
+     /// The form with its views at registers, for a pack that binds so.
+     pub(crate) fn has_registers(&self) -> bool {
+-        emit::lean() && self.tabled.is_some()
++        nvidia_forms() && self.tabled.is_some()
+     }
+
+     /// `host`, the translation with its views at registers, with our code of that form in the place of its own. An error where a register our
+diff --git a/crates/suspect-pack/tests/environment.rs b/crates/suspect-pack/tests/environment.rs
+index 6e68b356fc10b4dbc114e92f4fa5e137be57f8c0..b457b513738f74821b54af5935fd652ff435c337 100644
+--- a/crates/suspect-pack/tests/environment.rs
++++ b/crates/suspect-pack/tests/environment.rs
+@@ -6,6 +6,6 @@ fn a_pack_is_the_same_whatever_the_environment_says_of_ray_reconstruction() {
+     // SAFETY: this program has one test, and nothing else has begun.
+     unsafe { std::env::set_var("SUSPECT_NATIVE_RR", "1") };
+     assert!(rr_enabled(), "the converter asks the environment");
+-    set_card(Card { nvidia: true, amd: false, rdna2: false, going_on: false, lanes: 32, rays: true, tries: 0 });
++    set_card(Card { nvidia: true, amd: false, b580: false, rdna2: false, going_on: false, lanes: 32, rays: true, tries: 0 });
+     assert!(!rr_enabled(), "a pack's programs come out as they do for Ray Reconstruction in Classic");
+ }
+diff --git a/crates/suspect-shader/kept/converter.txt b/crates/suspect-shader/kept/converter.txt
+index 4b0d157ba8cb8dfe04186d4db4a3f1f317743610..dacfffb974b5ef4bfa83b6b8ff2269f8e357eaae 100644
+--- a/crates/suspect-shader/kept/converter.txt
++++ b/crates/suspect-shader/kept/converter.txt
+@@ -1,2 +1,2 @@
+ # The converter's number and the digest of its source kept translations were settled for (src/revision.rs).
+-1 21f571e31606c7d7e00d883381a78a27755c7a65e965039134de72c5927bbc13
++1 0881d189fdd315aabd48b5399b50e5640e36f11bb34637ae973a1136879a89cc
+diff --git a/crates/suspect-shader/src/emit/bitcode/opt/lean.rs b/crates/suspect-shader/src/emit/bitcode/opt/lean.rs
+index 2e2e22f430bddde68b0ec1bae7cac559436ff9db..cdcb8dfcac8841d8e7fef2641026ce96bb0cf339 100644
+--- a/crates/suspect-shader/src/emit/bitcode/opt/lean.rs
++++ b/crates/suspect-shader/src/emit/bitcode/opt/lean.rs
+@@ -2367,7 +2367,9 @@ impl Module {
+                     changed |= self.lean_fold_uniform_wave_reads();
+                     changed |= self.lean_collapse_invariant_wave_waterfalls();
+                 }
+-                if passes & (FOLD | WIDE) == (FOLD | WIDE) {
++                // The cooperative loop advances by exactly 32, even on the last iteration.
++                // A maximum of 32 lanes on Arc would allow a 16-lane wave to skip records.
++                if passes & (FOLD | WIDE) == (FOLD | WIDE) && crate::emit::host_nvidia() {
+                     changed |= self.lean_rewrite_interval_scan_loops();
+                 }
+                 if !changed {
+diff --git a/crates/suspect-shader/src/emit/shader.rs b/crates/suspect-shader/src/emit/shader.rs
+index df9d742e1dfbd60dfff5e7f4ddddf0c02379f724..6886c26da59ba78d455a39a75ce2450b421fbf42 100644
+--- a/crates/suspect-shader/src/emit/shader.rs
++++ b/crates/suspect-shader/src/emit/shader.rs
+@@ -993,7 +993,10 @@ impl Shader {
+     fn fold_mesh(&mut self) {
+         let (Some(mesh), Some([threads @ (64 | 96 | 128), 1, 1])) = (self.mesh, self.threads) else { return };
+         let alone = mesh.topology == 2 && self.lds_dwords == 0 && self.lds.is_none() && self.wave_size.is_none_or(|w| w == 32);
+-        if super::lower::host_uses_wave32() && alone && self.m.lean_fold_mesh(threads / 32, self.t.i32) {
++        // Arc's maximum wave width is not its minimum. Folding a wave-dependent program
++        // into one group of 32 is safe only at fixed width (including NVIDIA's native 32).
++        let wave_safe = || super::host_nvidia() || self.wave_size == Some(32) || !self.m.usage().wave_ops;
++        if super::lower::host_uses_wave32() && alone && wave_safe() && self.m.lean_fold_mesh(threads / 32, self.t.i32) {
+             self.threads = Some([32, 1, 1]);
+             if let Some(least) = super::mesh_front_least()
+                 && let Some(done) = self.m.lean_front_mesh(threads, least, super::MESH_FRONT_MOST)
+@@ -1642,6 +1645,33 @@ mod tests {
+     use super::*;
+     use crate::emit::bitcode::{Bin, Term};
+
++    #[test]
++    fn arc70_does_not_assume_a_maximum_wave_width_is_a_fixed_width() {
++        let folded = |first: bool, wave| {
++            let mut s = Shader::new(false);
++            s.threads = Some([128, 1, 1]);
++            s.wave_size = wave;
++            s.mesh = Some(Mesh { max_vertices: 128, max_primitives: 128, topology: 2 });
++            let b = s.entry;
++            let (void, i32t) = (s.t.void, s.t.i32);
++            let n = s.m.i32(128);
++            s.op(b, "setMeshOutputCounts", Attr::NoUnwind, void, 168, &[n, n]);
++            let t = s.op(b, "flattenedThreadIdInGroup.i32", Attr::ReadNone, i32t, 96, &[]);
++            let v = if first { s.op(b, "waveReadLaneFirst.i32", Attr::NoUnwind, i32t, 118, &[t]) } else { t };
++            let z = s.m.i32(0);
++            s.op(b, "emitIndices", Attr::NoUnwind, void, 169, &[t, v, z, z]);
++            s.m.terminate(b, Term::Ret);
++            let previous = crate::emit::lower::TEST_HOST_WAVE32.replace(Some(true));
++            s.fold_mesh();
++            crate::emit::lower::TEST_HOST_WAVE32.set(previous);
++            s.threads.unwrap()[0]
++        };
++        assert!(!crate::emit::host_nvidia());
++        assert_eq!(folded(false, None), 32);
++        assert_eq!(folded(true, Some(32)), 32);
++        assert_eq!(folded(true, None), 128);
++    }
++
+     fn slow_op(
+         s: &mut Shader,
+         block: usize,
+diff --git a/native/docs/PC_RENDER.md b/native/docs/PC_RENDER.md
+index 9cc124a6681d775518e45cdcdabd1e95be15c13c..7b337251ac0cec2da9dc578ff1bd77aa1bbdcae3 100644
+--- a/native/docs/PC_RENDER.md
++++ b/native/docs/PC_RENDER.md
+@@ -1339,6 +1339,7 @@ was lost, so the log can still name them then.
+ | `SUSPECT_NATIVE_PC_RENDER_TIMES=1`, `=2`, `=0` | the card's clock for all frames, or for none (else a few of every 3,600) |
+ | `SUSPECT_NATIVE_PC_RENDER_DLSS_EXPOSURE=auto` or a factor | how bright DLSS takes the picture (not Ray Reconstruction): found by the library, or this. If not set, models J and K are told 1, the others find it |
+ | `SUSPECT_NATIVE_PC_RENDER_OWN_WAIT=0` | with Reflex on and nothing generated: the driver holds the ticks, not our own reckoning (`lead.rs`) |
++| `SUSPECT_NATIVE_B580_PACK=1` | Experimental: on an Intel Arc B580 (8086:e20b) reporting a maximum wave width of 32, build `b580-32` with specialized mesh pairs, tighter outputs and lean code. Other cards keep their usual packs. Set before preparation and play; unset to return to the default. Switching profiles requires preparing the matching pack and pipelines. For the standalone pack builder use `--b580`. |
+ | `SUSPECT_NATIVE_PC_RENDER_HANDED=0` | mesh programs hand on all they have, not only what the pixel program behind them reads |
+ | `SUSPECT_NATIVE_PC_RENDER_BUILDS_BESIDE=0` | structures for rays are built on the graphics queue, not beside it |
+ | `SUSPECT_NATIVE_PC_RENDER_SIDES=<what>:<frames>` | `what` (`handed`, `pack` and others) takes turns, on and off for so many frames each; the log says the difference (`sides.rs`) |
