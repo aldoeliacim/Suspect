@@ -277835,6 +277835,64 @@ index e2e46ae709fed63dd33498a6f0eb9048b5ef3331..96c89e07655f2a1e29a7912497096e59
          }
          _ => String::new(),
 
+From 490fe18b3a670806d071cb91907cbeadbfd8ad6f Mon Sep 17 00:00:00 2001
+From: aldoeliacim <github@aldo.pw>
+Date: Sat, 2 Jan 2027 18:51:01 +0000
+Subject: [PATCH] Native: honor SUSPECT_NATIVE_FRAME_RATE=unlimited
+
+Native accepts numeric overrides but falls back to the saved cap for
+"unlimited". Resolve that word through the same choice as settings.ini.
+Keep accepting integer rates from 1 to 1000, including values outside
+the menu, and retain the saved cap when an override is invalid or absent.
+
+Co-authored-by: Codex <codex@openai.com>
+
+diff --git a/native/crates/suspect-pc/src/settings/mod.rs b/native/crates/suspect-pc/src/settings/mod.rs
+index f091fd2134152699f9f02f65b40c6606cd6c83bb..85240da1e10a8930979b50f6a7520b6675a5077c 100644
+--- a/native/crates/suspect-pc/src/settings/mod.rs
++++ b/native/crates/suspect-pc/src/settings/mod.rs
+@@ -119,8 +119,12 @@ fn meant(of: &Setting, text: &str) -> Option<f64> {
+     let text = text.trim();
+     let word = text.to_ascii_lowercase();
+     match of.target {
+-        // (Any rate, not only those of the menus.)
+-        Target::Field { .. } => text.parse::<u32>().ok().filter(|n| (1..=1000).contains(n)).map(f64::from),
++        // Accept rates outside the menu, but let the menu supply the value of "unlimited".
++        Target::Field { .. } if word != "unlimited" => text
++            .parse::<u32>()
++            .ok()
++            .filter(|n| (1..=1000).contains(n))
++            .map(f64::from),
+         Target::DrawScale => part(text, 0.2, 1.5),
+         Target::CrowdDensity | Target::TrafficDensity => part(text, 0.0, 1.5),
+         Target::CarDetailDistance => part(text, f64::from(engine::car_detail::LEAST), f64::from(engine::car_detail::MOST)),
+@@ -1402,6 +1406,26 @@ mod tests {
+         assert_eq!(monitor("monitor = 2\n"), Some(2.0));
+     }
+
++    #[test]
++    fn unlimited_overrides_a_saved_frame_cap_without_replacing_it() {
++        let mut all = opts("[picture]\nframe_rate = 30\n");
++        let rate = opt(&mut all, "frame_rate");
++        for (text, expected) in [
++            ("unlimited", 1000.0),
++            (" Unlimited ", 1000.0),
++            ("73", 73.0),
++            ("1000", 1000.0),
++            ("1001", 30.0),
++            ("0", 30.0),
++            ("bad", 30.0),
++        ] {
++            rate.env = meant(rate.def, text);
++            assert_eq!(rate.value(), Some(expected), "{text}");
++        }
++        rate.env = None;
++        assert_eq!(rate.value(), Some(30.0));
++    }
++
+     #[test]
+     fn a_variable_may_say_it_in_its_own_words() {
+         let all = [
 From d6186dceba554648a110cb02c62f0d9652048909 Mon Sep 17 00:00:00 2001
 From: DKSuspect <339978665+DKSus17@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 23:00:31 +0100
